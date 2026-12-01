@@ -1,0 +1,974 @@
+{
+  "fixture_version": 1,
+  "fixture_image_size_px": [
+    560,
+    672
+  ],
+  "scored_levels": [
+    20,
+    40,
+    60,
+    80
+  ],
+  "thresholds": {
+    "depth_min_px": 3.0,
+    "depth_fraction": 0.08,
+    "width_min_px": 4.0,
+    "width_fraction": 0.06,
+    "endpoint_min_px": 6.0,
+    "endpoint_width_fraction": 0.03
+  },
+  "python_version": "3.9.13",
+  "numpy_version": "1.24.4",
+  "opencv_version": "4.11.0",
+  "methods": {
+    "candidate": {
+      "development": {
+        "summary": {
+          "positives": 72,
+          "detected": 71,
+          "missed": 1,
+          "measurement_pass": 70,
+          "contour_pass": 63,
+          "negatives": 8,
+          "false_positives": 0,
+          "mean_abs_depth_error_px": 0.334,
+          "mean_abs_width_error_px": {
+            "0": 22.379,
+            "20": 0.809,
+            "40": 0.977,
+            "60": 0.796,
+            "80": 1.121
+          },
+          "median_abs_interior_width_error_px": 0.292,
+          "median_tip_error_px": 1.356
+        },
+        "scenarios": {
+          "clean_backlight": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.041,
+            "mean_abs_width_error_px": {
+              "0": 23.235,
+              "20": 0.108,
+              "40": 0.062,
+              "60": 0.135,
+              "80": 0.158
+            },
+            "median_abs_interior_width_error_px": 0.093,
+            "median_tip_error_px": 0.441
+          },
+          "cropped_notch": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "crossing_glare": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 6,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.509,
+            "mean_abs_width_error_px": {
+              "0": 22.23,
+              "20": 0.962,
+              "40": 0.687,
+              "60": 0.449,
+              "80": 0.886
+            },
+            "median_abs_interior_width_error_px": 0.428,
+            "median_tip_error_px": 1.964
+          },
+          "dust_defocus": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.187,
+            "mean_abs_width_error_px": {
+              "0": 15.221,
+              "20": 0.307,
+              "40": 0.614,
+              "60": 0.54,
+              "80": 0.878
+            },
+            "median_abs_interior_width_error_px": 0.376,
+            "median_tip_error_px": 2.89
+          },
+          "fixture_only": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "fixture_stripe": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.085,
+            "mean_abs_width_error_px": {
+              "0": 21.754,
+              "20": 0.353,
+              "40": 0.34,
+              "60": 0.241,
+              "80": 0.191
+            },
+            "median_abs_interior_width_error_px": 0.218,
+            "median_tip_error_px": 0.742
+          },
+          "low_contrast": {
+            "positives": 8,
+            "detected": 7,
+            "missed": 1,
+            "measurement_pass": 7,
+            "contour_pass": 2,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.649,
+            "mean_abs_width_error_px": {
+              "0": 19.872,
+              "20": 2.588,
+              "40": 4.672,
+              "60": 3.662,
+              "80": 4.436
+            },
+            "median_abs_interior_width_error_px": 2.831,
+            "median_tip_error_px": 9.305
+          },
+          "mottled_wafer": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.143,
+            "mean_abs_width_error_px": {
+              "0": 18.024,
+              "20": 0.815,
+              "40": 0.555,
+              "60": 0.669,
+              "80": 0.551
+            },
+            "median_abs_interior_width_error_px": 0.467,
+            "median_tip_error_px": 0.437
+          },
+          "polished_double_edge": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 7,
+            "contour_pass": 7,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 1.132,
+            "mean_abs_width_error_px": {
+              "0": 20.376,
+              "20": 0.644,
+              "40": 0.258,
+              "60": 0.314,
+              "80": 0.751
+            },
+            "median_abs_interior_width_error_px": 0.218,
+            "median_tip_error_px": 0.612
+          },
+          "saturated_field": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "straight_rim": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "tilted_asymmetric": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.054,
+            "mean_abs_width_error_px": {
+              "0": 24.752,
+              "20": 0.136,
+              "40": 0.099,
+              "60": 0.099,
+              "80": 0.088
+            },
+            "median_abs_interior_width_error_px": 0.086,
+            "median_tip_error_px": 1.194
+          },
+          "wide_shallow": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.248,
+            "mean_abs_width_error_px": {
+              "0": 35.636,
+              "20": 1.593,
+              "40": 1.964,
+              "60": 1.418,
+              "80": 2.563
+            },
+            "median_abs_interior_width_error_px": 1.333,
+            "median_tip_error_px": 2.489
+          }
+        }
+      },
+      "holdout": {
+        "summary": {
+          "positives": 72,
+          "detected": 70,
+          "missed": 2,
+          "measurement_pass": 67,
+          "contour_pass": 64,
+          "negatives": 8,
+          "false_positives": 0,
+          "mean_abs_depth_error_px": 0.182,
+          "mean_abs_width_error_px": {
+            "0": 23.844,
+            "20": 0.81,
+            "40": 0.769,
+            "60": 0.863,
+            "80": 1.016
+          },
+          "median_abs_interior_width_error_px": 0.326,
+          "median_tip_error_px": 0.985
+        },
+        "scenarios": {
+          "clean_backlight": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.039,
+            "mean_abs_width_error_px": {
+              "0": 22.853,
+              "20": 0.189,
+              "40": 0.131,
+              "60": 0.225,
+              "80": 0.243
+            },
+            "median_abs_interior_width_error_px": 0.145,
+            "median_tip_error_px": 0.408
+          },
+          "cropped_notch": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "crossing_glare": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 7,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.438,
+            "mean_abs_width_error_px": {
+              "0": 27.618,
+              "20": 1.946,
+              "40": 1.66,
+              "60": 1.469,
+              "80": 0.732
+            },
+            "median_abs_interior_width_error_px": 0.454,
+            "median_tip_error_px": 1.112
+          },
+          "dust_defocus": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.294,
+            "mean_abs_width_error_px": {
+              "0": 23.63,
+              "20": 1.132,
+              "40": 0.764,
+              "60": 1.274,
+              "80": 1.357
+            },
+            "median_abs_interior_width_error_px": 0.825,
+            "median_tip_error_px": 4.869
+          },
+          "fixture_only": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "fixture_stripe": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.09,
+            "mean_abs_width_error_px": {
+              "0": 22.817,
+              "20": 0.256,
+              "40": 0.192,
+              "60": 0.242,
+              "80": 0.133
+            },
+            "median_abs_interior_width_error_px": 0.128,
+            "median_tip_error_px": 0.792
+          },
+          "low_contrast": {
+            "positives": 8,
+            "detected": 6,
+            "missed": 2,
+            "measurement_pass": 3,
+            "contour_pass": 1,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.48,
+            "mean_abs_width_error_px": {
+              "0": 19.726,
+              "20": 1.86,
+              "40": 3.17,
+              "60": 3.754,
+              "80": 6.261
+            },
+            "median_abs_interior_width_error_px": 2.075,
+            "median_tip_error_px": 7.933
+          },
+          "mottled_wafer": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.125,
+            "mean_abs_width_error_px": {
+              "0": 19.506,
+              "20": 0.675,
+              "40": 0.36,
+              "60": 0.482,
+              "80": 0.354
+            },
+            "median_abs_interior_width_error_px": 0.443,
+            "median_tip_error_px": 1.374
+          },
+          "polished_double_edge": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.078,
+            "mean_abs_width_error_px": {
+              "0": 18.283,
+              "20": 0.343,
+              "40": 0.3,
+              "60": 0.249,
+              "80": 0.329
+            },
+            "median_abs_interior_width_error_px": 0.23,
+            "median_tip_error_px": 0.795
+          },
+          "saturated_field": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "straight_rim": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "tilted_asymmetric": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.053,
+            "mean_abs_width_error_px": {
+              "0": 23.092,
+              "20": 0.156,
+              "40": 0.197,
+              "60": 0.186,
+              "80": 0.111
+            },
+            "median_abs_interior_width_error_px": 0.142,
+            "median_tip_error_px": 0.947
+          },
+          "wide_shallow": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.115,
+            "mean_abs_width_error_px": {
+              "0": 36.04,
+              "20": 0.998,
+              "40": 0.746,
+              "60": 0.606,
+              "80": 0.936
+            },
+            "median_abs_interior_width_error_px": 0.56,
+            "median_tip_error_px": 0.926
+          }
+        }
+      }
+    },
+    "baseline": {
+      "development": {
+        "summary": {
+          "positives": 72,
+          "detected": 67,
+          "missed": 5,
+          "measurement_pass": 66,
+          "contour_pass": 60,
+          "negatives": 8,
+          "false_positives": 0,
+          "mean_abs_depth_error_px": 0.316,
+          "mean_abs_width_error_px": {
+            "0": 22.278,
+            "20": 0.772,
+            "40": 0.976,
+            "60": 0.7,
+            "80": 0.973
+          },
+          "median_abs_interior_width_error_px": 0.262,
+          "median_tip_error_px": 1.289
+        },
+        "scenarios": {
+          "clean_backlight": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.041,
+            "mean_abs_width_error_px": {
+              "0": 23.235,
+              "20": 0.108,
+              "40": 0.062,
+              "60": 0.135,
+              "80": 0.158
+            },
+            "median_abs_interior_width_error_px": 0.093,
+            "median_tip_error_px": 0.441
+          },
+          "cropped_notch": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "crossing_glare": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 6,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.509,
+            "mean_abs_width_error_px": {
+              "0": 22.23,
+              "20": 0.962,
+              "40": 0.687,
+              "60": 0.449,
+              "80": 0.886
+            },
+            "median_abs_interior_width_error_px": 0.428,
+            "median_tip_error_px": 1.964
+          },
+          "dust_defocus": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.187,
+            "mean_abs_width_error_px": {
+              "0": 15.221,
+              "20": 0.307,
+              "40": 0.614,
+              "60": 0.54,
+              "80": 0.878
+            },
+            "median_abs_interior_width_error_px": 0.376,
+            "median_tip_error_px": 2.89
+          },
+          "fixture_only": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "fixture_stripe": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.085,
+            "mean_abs_width_error_px": {
+              "0": 21.754,
+              "20": 0.353,
+              "40": 0.34,
+              "60": 0.241,
+              "80": 0.191
+            },
+            "median_abs_interior_width_error_px": 0.218,
+            "median_tip_error_px": 0.742
+          },
+          "low_contrast": {
+            "positives": 8,
+            "detected": 4,
+            "missed": 4,
+            "measurement_pass": 4,
+            "contour_pass": 0,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.571,
+            "mean_abs_width_error_px": {
+              "0": 20.82,
+              "20": 3.676,
+              "40": 7.488,
+              "60": 4.508,
+              "80": 5.649
+            },
+            "median_abs_interior_width_error_px": 5.749,
+            "median_tip_error_px": 6.641
+          },
+          "mottled_wafer": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.143,
+            "mean_abs_width_error_px": {
+              "0": 18.024,
+              "20": 0.815,
+              "40": 0.555,
+              "60": 0.669,
+              "80": 0.551
+            },
+            "median_abs_interior_width_error_px": 0.467,
+            "median_tip_error_px": 0.437
+          },
+          "polished_double_edge": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 7,
+            "contour_pass": 7,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 1.132,
+            "mean_abs_width_error_px": {
+              "0": 20.376,
+              "20": 0.644,
+              "40": 0.258,
+              "60": 0.314,
+              "80": 0.751
+            },
+            "median_abs_interior_width_error_px": 0.218,
+            "median_tip_error_px": 0.612
+          },
+          "saturated_field": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "straight_rim": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "tilted_asymmetric": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.054,
+            "mean_abs_width_error_px": {
+              "0": 24.752,
+              "20": 0.136,
+              "40": 0.099,
+              "60": 0.099,
+              "80": 0.088
+            },
+            "median_abs_interior_width_error_px": 0.086,
+            "median_tip_error_px": 1.194
+          },
+          "wide_shallow": {
+            "positives": 8,
+            "detected": 7,
+            "missed": 1,
+            "measurement_pass": 7,
+            "contour_pass": 7,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.237,
+            "mean_abs_width_error_px": {
+              "0": 34.942,
+              "20": 1.486,
+              "40": 2.075,
+              "60": 1.329,
+              "80": 2.083
+            },
+            "median_abs_interior_width_error_px": 1.085,
+            "median_tip_error_px": 1.681
+          }
+        }
+      },
+      "holdout": {
+        "summary": {
+          "positives": 72,
+          "detected": 68,
+          "missed": 4,
+          "measurement_pass": 66,
+          "contour_pass": 63,
+          "negatives": 8,
+          "false_positives": 0,
+          "mean_abs_depth_error_px": 0.175,
+          "mean_abs_width_error_px": {
+            "0": 24.18,
+            "20": 0.792,
+            "40": 0.741,
+            "60": 0.853,
+            "80": 0.865
+          },
+          "median_abs_interior_width_error_px": 0.315,
+          "median_tip_error_px": 0.985
+        },
+        "scenarios": {
+          "clean_backlight": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.039,
+            "mean_abs_width_error_px": {
+              "0": 22.853,
+              "20": 0.189,
+              "40": 0.131,
+              "60": 0.225,
+              "80": 0.243
+            },
+            "median_abs_interior_width_error_px": 0.145,
+            "median_tip_error_px": 0.408
+          },
+          "cropped_notch": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "crossing_glare": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 7,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.438,
+            "mean_abs_width_error_px": {
+              "0": 27.618,
+              "20": 1.946,
+              "40": 1.66,
+              "60": 1.469,
+              "80": 0.732
+            },
+            "median_abs_interior_width_error_px": 0.454,
+            "median_tip_error_px": 1.112
+          },
+          "dust_defocus": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.294,
+            "mean_abs_width_error_px": {
+              "0": 23.63,
+              "20": 1.132,
+              "40": 0.764,
+              "60": 1.274,
+              "80": 1.357
+            },
+            "median_abs_interior_width_error_px": 0.825,
+            "median_tip_error_px": 4.869
+          },
+          "fixture_only": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "fixture_stripe": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.09,
+            "mean_abs_width_error_px": {
+              "0": 22.817,
+              "20": 0.256,
+              "40": 0.192,
+              "60": 0.242,
+              "80": 0.133
+            },
+            "median_abs_interior_width_error_px": 0.128,
+            "median_tip_error_px": 0.792
+          },
+          "low_contrast": {
+            "positives": 8,
+            "detected": 4,
+            "missed": 4,
+            "measurement_pass": 2,
+            "contour_pass": 0,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.5,
+            "mean_abs_width_error_px": {
+              "0": 23.374,
+              "20": 2.076,
+              "40": 3.892,
+              "60": 5.034,
+              "80": 6.307
+            },
+            "median_abs_interior_width_error_px": 2.968,
+            "median_tip_error_px": 7.933
+          },
+          "mottled_wafer": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.125,
+            "mean_abs_width_error_px": {
+              "0": 19.506,
+              "20": 0.675,
+              "40": 0.36,
+              "60": 0.482,
+              "80": 0.354
+            },
+            "median_abs_interior_width_error_px": 0.443,
+            "median_tip_error_px": 1.374
+          },
+          "polished_double_edge": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.078,
+            "mean_abs_width_error_px": {
+              "0": 18.283,
+              "20": 0.343,
+              "40": 0.3,
+              "60": 0.249,
+              "80": 0.329
+            },
+            "median_abs_interior_width_error_px": 0.23,
+            "median_tip_error_px": 0.795
+          },
+          "saturated_field": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "straight_rim": {
+            "positives": 0,
+            "detected": 0,
+            "missed": 0,
+            "measurement_pass": 0,
+            "contour_pass": 0,
+            "negatives": 2,
+            "false_positives": 0
+          },
+          "tilted_asymmetric": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.053,
+            "mean_abs_width_error_px": {
+              "0": 23.092,
+              "20": 0.156,
+              "40": 0.197,
+              "60": 0.186,
+              "80": 0.111
+            },
+            "median_abs_interior_width_error_px": 0.142,
+            "median_tip_error_px": 0.947
+          },
+          "wide_shallow": {
+            "positives": 8,
+            "detected": 8,
+            "missed": 0,
+            "measurement_pass": 8,
+            "contour_pass": 8,
+            "negatives": 0,
+            "false_positives": 0,
+            "mean_abs_depth_error_px": 0.115,
+            "mean_abs_width_error_px": {
+              "0": 36.04,
+              "20": 0.998,
+              "40": 0.746,
+              "60": 0.606,
+              "80": 0.936
+            },
+            "median_abs_interior_width_error_px": 0.56,
+            "median_tip_error_px": 0.926
+          }
+        }
+      }
+    }
+  },
+  "unlabeled_original": {
+    "real_upscaled": {
+      "total": 7,
+      "candidate": {
+        "detected": 7
+      },
+      "baseline": {
+        "detected": 7
+      },
+      "both_detected": 7,
+      "identical_measurements": 7
+    },
+    "other_png": {
+      "total": 43,
+      "candidate": {
+        "detected": 43
+      },
+      "baseline": {
+        "detected": 43
+      },
+      "both_detected": 43,
+      "identical_measurements": 43
+    }
+  }
+}

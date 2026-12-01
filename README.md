@@ -34,7 +34,7 @@ python .\notch_measure.py
 | `OPTIONS`의 `search_x_fraction` | `(0.05, 0.95)` | 이미지 또는 ROI 안에서 가장자리를 찾는 가로 범위. 예를 들어 `(0.20, 0.80)`은 좌우 20% 잡영을 제외 |
 | `OPTIONS`의 `rim_fraction` | `0.10` | 입구 기준선을 맞출 때 위아래에서 각각 사용하는 행 비율. 설정 가능 범위는 `0.04`~`0.20` |
 | `OPTIONS`의 `min_depth_fraction` | `0.035` | 최소 검출 깊이의 가로 폭 대비 비율. 얕은 홈을 찾으려면 낮추고 작은 잡영을 건너뛰려면 높임. 설정 가능 범위는 `0.005`~`0.4` |
-| `EDGE` | `"inner"` | 반사 띠의 양쪽에서 같은 모양의 홈이 잡히면 열린 쪽 경계 사용. `"strongest"`는 가장 일관되게 탐색되는 경계 사용 |
+| `EDGE` | `"inner"` | 열린 쪽 윤곽을 우선하고 일반 추적에 실패하면 흰 홈과 검은 경계를 단서로 재시도. `"white_background"`는 처음부터 흰 홈과 검은 경계를 사용. `"strongest"`는 영상에서 가장 일관된 명암 경계를 사용 |
 | `RECURSIVE`, `EXTENSIONS` | `True`, `.png`, `.jpg`, `.jpeg`, `.bmp`, `.tif`, `.tiff` | 하위 폴더 검색 여부와 처리할 이미지 확장자 |
 | `UM_PER_PIXEL` | `None` | 입력 이미지의 1 px에 해당하는 실제 길이(`um`). 오버레이를 `um`로 표시하고 CSV에 `*_um` 열을 추가. 가로·세로 픽셀 간격이 같아야 함 |
 | `PREVIEW` | `"widths"` | 설정한 깊이 중 0% 이상 100% 미만의 폭을 PNG에 표시. `"full"`은 전체 깊이와 지정한 입구·최심점을 JPEG로 표시. `"none"`은 CSV만 저장 |
@@ -110,3 +110,7 @@ python .\notch_measure.py --config .\notch_config.json
 python .\notch_measure.py 'D:/wafer/lot_B' --output-dir 'D:/wafer/lot_B_results' --config .\notch_config.json
 python .\notch_measure.py --help
 ```
+
+## 합성 테스트셋과 평가
+
+흰 배경, 검은 노치 윤곽, 혼합 재질과 반사를 포함한 합성 160장으로 기존 버전과 비교했습니다. [평가 결과와 재현 방법](docs/BENCHMARK_KO.md)

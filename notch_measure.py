@@ -17,6 +17,7 @@ import numpy as np
 Point = Tuple[float, float]
 PathInput = Union[str, os.PathLike]
 PERCENTAGES = (0, 20, 40, 60, 80, 100)
+EDGE_MODES = ("inner", "strongest", "white_background")
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
 DEFAULT_EXTENSIONS = tuple(sorted(IMAGE_SUFFIXES))
 
@@ -203,14 +204,44 @@ def _backtrack(parent: np.ndarray, x_mid: int) -> np.ndarray:
     return x
 
 
-def _choose_trace(gradient: np.ndarray, rows: np.ndarray, edge: str, options: MeasurementOptions) -> _Trace:
+def _white_edge_evidence(gray: np.ndarray) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+    """Score a broad, bright cavity next to a dark outline on either side."""
+    bright_reference = float(np.percentile(gray[::3, ::3], 94))
+    if bright_reference < 165:
+        return None
+
+    bright_floor = max(137.0, bright_reference - 57.0)
+    near = cv2.blur(gray, (5, 3))
+    far = cv2.blur(gray, (17, 5))
+    dark = cv2.erode(gray, np.ones((1, 7), np.uint8))
+    cols = np.arange(gray.shape[1])
+
+    def offset(src: np.ndarray, dx: int) -> np.ndarray:
+        return src[:, np.clip(cols + dx, 0, cols.size - 1)]
+
+    scores = []
+    for polarity in (-1, 1):
+        white_near = offset(near, polarity * 5)
+        white_far = offset(far, polarity * 15)
+        black_edge = offset(dark, -polarity * 5)
+        white_support = np.clip((np.minimum(white_near, white_far) - bright_floor) / 35.0, 0, 1)
+        contrast_support = np.clip((white_near - black_edge - 9.0) / 43.0, 0, 1)
+        scores.append(white_support * contrast_support)
+    return scores[0], scores[1]
+
+
+def _choose_trace(gradient: np.ndarray, rows: np.ndarray, edge: str, options: MeasurementOptions,
+                  white_evidence: Optional[Tuple[np.ndarray, np.ndarray]] = None) -> _Trace:
     height, width = gradient.shape
     left, right = (round(width * limit) for limit in options.search_x_fraction)
     middle = len(rows) // 2
     traces = []
-    for polarity in (-1, 1):
+    for index, polarity in enumerate((-1, 1)):
         strength = np.maximum(0.0, polarity * gradient[rows, left:right])
         reward = np.minimum(3.0, np.log1p(strength / 1.5))
+        evidence = None if white_evidence is None else white_evidence[index]
+        if evidence is not None:
+            reward *= 0.24 + 1.16 * evidence[rows, left:right]
         forward, upper = _track_to_middle(reward[:middle + 1])
         backward, lower = _track_to_middle(reward[:middle - 1:-1])
         middle_strength = strength[middle]
@@ -220,6 +251,11 @@ def _choose_trace(gradient: np.ndarray, rows: np.ndarray, edge: str, options: Me
             & (middle_strength[1:-1] >= 0.65)
         ) + 1
         combined = forward + backward - reward[middle]
+        if evidence is not None:
+            # A glare crossing the middle can erase its local gradient peak.
+            supported_peaks = np.flatnonzero((combined[1:-1] >= combined[:-2])
+                                             & (combined[1:-1] > combined[2:])) + 1
+            peaks = np.union1d(peaks, supported_peaks)
         for seed in peaks[np.argsort(combined[peaks])[-36:]]:
             path = np.r_[_backtrack(upper, seed), _backtrack(lower, seed)[-2::-1]]
             x = cv2.GaussianBlur((path + left).astype(np.float64)[:, None], (1, 0), 0, sigmaY=1.5)[:, 0]
@@ -231,6 +267,8 @@ def _choose_trace(gradient: np.ndarray, rows: np.ndarray, edge: str, options: Me
             if not 0.22 * height <= rows[tip] <= 0.78 * height:
                 continue
             direction = 1 if signed[tip] > 0 else -1
+            if evidence is not None and direction != -polarity:
+                continue
             intrusion = direction * signed
             depth = float(intrusion[tip])
             if depth < max(3.0, width * options.min_depth_fraction, rim_error * 6.0):
@@ -247,7 +285,13 @@ def _choose_trace(gradient: np.ndarray, rows: np.ndarray, edge: str, options: Me
             nominal_strength = float(np.median(cavity_strength))
             window = max(5, len(rows) // 25)
             local_strength = np.convolve(cavity_strength, np.full(window, 1.0 / window), mode="valid")
-            if nominal_strength < 0.85 or local_strength.min() < max(0.6, 0.24 * nominal_strength):
+            if evidence is None:
+                supported_strength = float(local_strength.min())
+                minimum_strength = max(0.6, 0.24 * nominal_strength)
+            else:
+                supported_strength = float(np.percentile(local_strength, 18))
+                minimum_strength = max(0.24, 0.09 * nominal_strength)
+            if nominal_strength < 0.85 or supported_strength < minimum_strength:
                 continue
             inner = intrusion >= depth * 0.80
             inner_span = np.count_nonzero(np.logical_and.accumulate(inner[:tip][::-1]))
@@ -258,20 +302,29 @@ def _choose_trace(gradient: np.ndarray, rows: np.ndarray, edge: str, options: Me
             if np.max(np.abs(outside)) > depth * 0.50:
                 continue
             expected = np.r_[np.maximum.accumulate(intrusion[:tip + 1]), np.maximum.accumulate(intrusion[:tip:-1])[::-1]]
-            if np.percentile(expected[start:end + 1] - intrusion[start:end + 1], 90) > depth * 0.08:
+            tolerance = 0.08 if evidence is None else 0.12
+            if np.percentile(expected[start:end + 1] - intrusion[start:end + 1], 90) > depth * tolerance:
                 continue
             broad = cv2.GaussianBlur(intrusion[:, None], (1, 0), 0, sigmaY=max(2.0, len(rows) * 0.012))[:, 0]
             peak_excess = float(np.max(intrusion - broad)) / depth
             score = float(combined[seed] / len(rows))
-            strength_consistency = min(1.0, float(local_strength.min()) / (0.65 * nominal_strength))
+            strength_consistency = min(1.0, supported_strength / (0.65 * nominal_strength))
             score *= (depth / width) ** 0.30 * strength_consistency
             score /= (1.0 + 0.22 * rim_error) * (1.0 + 4.5 * peak_excess)
+            if evidence is not None:
+                trace_evidence = evidence[rows, np.rint(x).astype(np.int32)]
+                cavity_evidence = trace_evidence[start:end + 1]
+                flank_evidence = np.r_[trace_evidence[:start], trace_evidence[end + 1:]]
+                support = float(np.mean(cavity_evidence))
+                if support < 0.35 or np.mean(cavity_evidence > 0.25) < 0.65 or np.median(flank_evidence) < 0.25:
+                    continue
+                score *= support
             traces.append(_Trace(x, polarity, slope * rows[middle] + intercept, direction, depth, tip, score))
     if not traces:
         raise NotchMeasurementError("Could not trace one complete U notch and both rim flanks")
 
     best = max(traces, key=lambda trace: trace.score)
-    if edge == "strongest":
+    if edge == "strongest" or white_evidence is not None:
         return best
 
     # Paired contrast edges must follow the same bend without crossing each other.
@@ -293,7 +346,32 @@ def _choose_trace(gradient: np.ndarray, rows: np.ndarray, edge: str, options: Me
     return max(paired, key=lambda trace: trace.score, default=best)
 
 
-def _refine_trace(gray: np.ndarray, trace: _Trace, rows: np.ndarray, reduced_shape: Tuple[int, int]) -> np.ndarray:
+def _bridge_weak_edge(x: np.ndarray, strength: np.ndarray) -> np.ndarray:
+    """Interpolate short weak runs only when both neighboring edges are visible."""
+    signal = cv2.GaussianBlur(strength[:, None], (1, 0), 0, sigmaY=max(1.0, x.size * 0.004))[:, 0]
+    weak = signal < max(0.25, float(np.median(signal)) * 0.30)
+    boundaries = np.flatnonzero(np.diff(np.r_[False, weak, False]))
+    window = max(4, round(x.size * 0.018))
+    repaired = x.copy()
+    for start, end in zip(boundaries[::2], boundaries[1::2]):
+        if not 3 <= end - start <= x.size * 0.13 or start < window or end + window > x.size:
+            continue
+        if np.any(weak[start - window:start]) or np.any(weak[end:end + window]):
+            continue
+        left_slope = float(np.median(np.diff(x[start - window:start])))
+        right_slope = float(np.median(np.diff(x[end:end + window])))
+        if max(abs(left_slope), abs(right_slope)) > 1.5:
+            continue
+        span = end - start + 1
+        t = np.arange(1, span) / span
+        blend = t * t * (3 - 2 * t)
+        repaired[start:end] = ((1 - blend) * x[start - 1] + blend * x[end]
+                                + span * t * (1 - t) * ((1 - t) * left_slope - t * right_slope))
+    return repaired
+
+
+def _refine_trace(gray: np.ndarray, trace: _Trace, rows: np.ndarray, reduced_shape: Tuple[int, int],
+                  *, bridge_gaps: bool = False) -> np.ndarray:
     """Refine that same signed optical edge in a narrow band at native resolution."""
     height, width = gray.shape
     sy = height / reduced_shape[0]
@@ -314,6 +392,13 @@ def _refine_trace(gray: np.ndarray, trace: _Trace, rows: np.ndarray, reduced_sha
     offset = np.divide(0.5 * (a - c), curvature, out=np.zeros_like(a), where=curvature < -0.001)
     refined = strip_x[native_rows, picked] + np.clip(offset, -0.5, 0.5)
     refined = np.where(b > 0.12, refined, expected)
+    if bridge_gaps:
+        picked_x = strip_x[native_rows, picked]
+        above = blurred[np.maximum(0, native_rows - 1), picked_x]
+        below = blurred[np.minimum(height - 1, native_rows + 1), picked_x]
+        vertical_change = 0.5 * np.abs(below - above)
+        signal = np.maximum(0.0, b) * np.clip(np.abs(b) / (vertical_change + 0.3), 0.35, 1)
+        refined = _bridge_weak_edge(refined, signal)
     return cv2.GaussianBlur(refined[:, None], (1, 0), 0, sigmaY=max(1.0, height * 0.003))[:, 0]
 
 
@@ -371,11 +456,12 @@ def measure_notch(image: np.ndarray, *, edge: str = "inner",
     Use an ROI containing one U notch, both complete shoulders and some straight
     rim beyond them. Input is grayscale, OpenCV BGR/BGRA, uint8 or uint16.
     Coordinates are image (x, y), and depth is perpendicular to the fitted rim.
-    Set edge="strongest" to use the best-supported contour without preferring
-    the opening-facing edge of a paired band.
+    The default uses the inner contour and retries against a bright cavity next
+    to a dark outline when regular tracing fails. Set edge="white_background"
+    to require that bright-cavity evidence or edge="strongest" for raw contrast.
     """
-    if edge not in ("inner", "strongest"):
-        raise ValueError("edge must be 'inner' or 'strongest'")
+    if edge not in EDGE_MODES:
+        raise ValueError("edge must be inner, strongest or white_background")
     offset_x = offset_y = 0
     if options.roi is not None:
         offset_x, offset_y, roi_width, roi_height = options.roi
@@ -394,9 +480,35 @@ def measure_notch(image: np.ndarray, *, edge: str = "inner",
     smooth = cv2.GaussianBlur(reduced, (0, 0), 1.35, sigmaY=1.15)
     gradient = cv2.Sobel(smooth, cv2.CV_32F, 1, 0, ksize=3, scale=0.125)
     rows = np.arange(0, reduced.shape[0], 2, dtype=np.int32)
-    trace = _choose_trace(gradient, rows, edge, options)
-    x = _refine_trace(gray, trace, rows, reduced.shape)
-    result = _measure_trace(x, trace.direction, options)
+    def measure_trace(trace_gradient: np.ndarray,
+                      evidence: Optional[Tuple[np.ndarray, np.ndarray]] = None) -> NotchMeasurement:
+        trace = _choose_trace(trace_gradient, rows, edge, options, white_evidence=evidence)
+        x = _refine_trace(gray, trace, rows, reduced.shape, bridge_gaps=evidence is not None)
+        return _measure_trace(x, trace.direction, options)
+
+    def measure_white_cavity() -> NotchMeasurement:
+        evidence = _white_edge_evidence(smooth)
+        if evidence is None:
+            raise NotchMeasurementError("Could not establish a bright cavity beside a dark outline")
+        # Greater vertical smoothing bridges a short gap in the edge from glare.
+        softened = cv2.GaussianBlur(reduced, (0, 0), 1.65, sigmaY=3.5)
+        softened_gradient = cv2.Sobel(softened, cv2.CV_32F, 1, 0, ksize=3, scale=0.125)
+        vertical = cv2.Sobel(softened, cv2.CV_32F, 0, 1, ksize=3, scale=0.125)
+        softened_gradient *= np.clip(np.abs(softened_gradient) / (0.9 * np.abs(vertical) + 0.3), 0.35, 1)
+        return measure_trace(softened_gradient, evidence)
+
+    if edge == "white_background":
+        result = measure_white_cavity()
+    else:
+        try:
+            result = measure_trace(gradient)
+        except NotchMeasurementError as regular_error:
+            if edge == "strongest":
+                raise
+            try:
+                result = measure_white_cavity()
+            except NotchMeasurementError:
+                raise regular_error from None
     if offset_x == 0 and offset_y == 0:
         return result
 
@@ -610,8 +722,8 @@ class _BatchConfig:
     def __post_init__(self) -> None:
         if type(self.recursive) is not bool:
             raise ValueError("recursive must be true or false")
-        if self.edge not in ("inner", "strongest"):
-            raise ValueError("edge must be inner or strongest")
+        if self.edge not in EDGE_MODES:
+            raise ValueError("edge must be inner, strongest or white_background")
         if self.preview not in ("widths", "full", "none"):
             raise ValueError("preview must be widths, full or none")
         _validate_preview_size(self.preview_max_side)
@@ -794,7 +906,7 @@ def main(argv: Optional[Tuple[str, ...]] = None) -> int:
     parser.add_argument("--overlays", type=Path, help="Optional folder for marked previews")
     parser.add_argument("--widths-only", action="store_true",
                         help="Save 0/20/40/60/80%% width previews as PNG (default folder: notch_overlays)")
-    parser.add_argument("--edge", choices=("inner", "strongest"), help="Contour choice for reflective bands")
+    parser.add_argument("--edge", choices=EDGE_MODES, help="Contour selection mode")
     parser.add_argument("--um-per-pixel", type=float, help="Micrometers per input pixel for CSV and preview labels")
     args = parser.parse_args(argv)
     try:
@@ -849,7 +961,7 @@ if __name__ == "__main__":
             rim_fraction=0.10,  # 입구 기준선에 사용할 위아래 행 비율
             min_depth_fraction=0.035,  # 이미지 폭 대비 최소 검출 깊이
         )
-        EDGE = "inner"  # "inner" 또는 "strongest"
+        EDGE = "inner"  # "inner", "white_background", "strongest" 중 선택
         RECURSIVE = True  # 하위 폴더 포함
         EXTENSIONS = DEFAULT_EXTENSIONS  # 예: (".png", ".jpg")
         UM_PER_PIXEL = None  # 예: 0.5. None이면 터미널에서 직접 입력
