@@ -46,17 +46,55 @@ python .\notch_measure.py 'D:/wafer/lot_B' --output-dir 'D:/wafer/lot_B_results'
 
 ## Python에서 직접 호출
 
-```python
-from notch_measure import MeasurementOptions, NotchMeasurementError, measure_notch
+입력·저장 경로와 파라미터를 Python 변수로 관리하려면 `process_folder()`를 사용합니다. JSON 파일 없이 호출할 수 있습니다.
 
-settings = MeasurementOptions(depth_percentages=(20, 40, 60, 80))
-try:
-    result = measure_notch(image, edge="inner", options=settings)
-except NotchMeasurementError as exc:
-    print("측정 실패", exc)
-else:
-    for section in result.sections:
-        print(section.percent, section.width_px, section.upper_xy, section.lower_xy)
+```python
+from notch_measure import MeasurementOptions, process_folder
+
+settings = MeasurementOptions(
+    depth_percentages=(20, 40, 60, 80),
+    roi=None,  # 필요하면 (x, y, 폭, 높이)를 지정
+)
+batch = process_folder(
+    "D:/wafer/images",
+    "D:/wafer/results",
+    options=settings,
+    edge="inner",
+    recursive=True,
+    preview="widths",  # "full"은 깊이축 포함, "none"은 CSV만 저장
+    um_per_pixel=None,
+)
+
+print(batch.succeeded, batch.failed, batch.csv_path)
+for entry in batch.images:
+    if entry.ok:
+        print(entry.image, entry.measurement.widths_px, entry.overlay_path)
+    else:
+        print(entry.image, entry.error)
+```
+
+`batch.images`에는 파일별 결과가 들어갑니다. `entry.measurement.depth_px`는 전체 깊이, `entry.measurement.widths_px[20]`은 20% 지점 폭, `entry.measurement.sections`는 깊이별 폭과 양쪽 교점입니다. `csv_path=`와 `overlays_dir=`를 넘기면 각각의 저장 경로를 따로 지정할 수 있습니다. 잘못된 폴더나 설정은 예외로 전달되고, 개별 이미지 실패는 `entry.error`와 CSV에 기록됩니다.
+
+이미지 한 장을 파일에서 읽어 측정할 때는 `process_image()`를 사용합니다.
+
+```python
+from notch_measure import MeasurementOptions, process_image
+
+result = process_image(
+    "D:/wafer/images/001.png",
+    options=MeasurementOptions(depth_percentages=(20, 40, 60, 80)),
+    overlay_path="D:/wafer/results/001_marked.png",
+)
+print(result.widths_px[20])
+```
+
+OpenCV 배열을 이미 가지고 있다면 `measure_notch()`로 바로 측정하고 `draw_measurement()`로 오버레이 배열을 그릴 수 있습니다.
+
+```python
+from notch_measure import draw_measurement, measure_notch
+
+result = measure_notch(image, options=settings)
+marked = draw_measurement(image, result, max_side=1200, widths_only=True)
 ```
 
 `image`는 OpenCV 회색조·BGR·BGRA `uint8` 또는 `uint16` 배열입니다. 반환 좌표는 `image` 안의 `(x, y)`입니다. 단일 이미지와 ZIP 입력도 지원합니다. 명령줄 옵션은 `python .\notch_measure.py --help`에서 확인할 수 있습니다.

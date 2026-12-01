@@ -11,15 +11,17 @@ import zipfile
 from dataclasses import dataclass, fields, replace
 from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import Callable, Iterator, Optional, Tuple
+from typing import Callable, Dict, Iterator, Optional, Tuple, Union
 
 import cv2
 import numpy as np
 
 
 Point = Tuple[float, float]
+PathInput = Union[str, os.PathLike]
 PERCENTAGES = (0, 20, 40, 60, 80, 100)
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
+DEFAULT_EXTENSIONS = tuple(sorted(IMAGE_SUFFIXES))
 
 
 class NotchMeasurementError(ValueError):
@@ -42,6 +44,42 @@ class NotchMeasurement:
     base_at_tip_xy: Point
     tip_xy: Point
     sections: Tuple[NotchSection, ...]
+
+    @property
+    def widths_px(self) -> Dict[int, float]:
+        """Map each measured depth percentage to its width in input pixels."""
+        return {section.percent: section.width_px for section in self.sections}
+
+
+@dataclass(frozen=True)
+class ImageResult:
+    image: str
+    measurement: Optional[NotchMeasurement] = None
+    overlay_path: Optional[Path] = None
+    error: Optional[str] = None
+
+    @property
+    def ok(self) -> bool:
+        return self.measurement is not None
+
+
+@dataclass(frozen=True)
+class BatchResult:
+    csv_path: Path
+    overlays_dir: Optional[Path]
+    images: Tuple[ImageResult, ...]
+
+    @property
+    def total(self) -> int:
+        return len(self.images)
+
+    @property
+    def succeeded(self) -> int:
+        return sum(image.ok for image in self.images)
+
+    @property
+    def failed(self) -> int:
+        return self.total - self.succeeded
 
 
 @dataclass(frozen=True)
@@ -481,20 +519,93 @@ def _absolute_path(path: Path) -> Path:
         return Path(os.path.abspath(path))
 
 
+def _save_overlay(image: np.ndarray, measurement: NotchMeasurement, path: Path, widths_only: bool,
+                  max_side: Optional[int]) -> None:
+    extension = path.suffix.lower()
+    if extension == ".png":
+        encoding = [cv2.IMWRITE_PNG_COMPRESSION, 4]
+    elif extension in (".jpg", ".jpeg"):
+        encoding = [cv2.IMWRITE_JPEG_QUALITY, 91]
+    else:
+        raise ValueError("overlay_path must use .png, .jpg or .jpeg")
+    if max_side is None:
+        max_side = 1200 if widths_only else 1400
+    overlay = draw_measurement(image, measurement, max_side, widths_only=widths_only)
+    ok, buffer = cv2.imencode(extension, overlay, encoding)
+    if not ok:
+        raise OSError("Could not encode overlay image")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(buffer.tobytes())
+
+
+def _process_image_data(data: bytes, overlay_path: Optional[Path], edge: str, options: MeasurementOptions,
+                        widths_only: bool, preview_max_side: Optional[int]) -> NotchMeasurement:
+    if not data:
+        raise NotchMeasurementError("Image is empty")
+    try:
+        image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+    except cv2.error as exc:
+        raise NotchMeasurementError("Could not decode image") from exc
+    if image is None:
+        raise NotchMeasurementError("Could not decode image")
+    measurement = measure_notch(image, edge=edge, options=options)
+    if overlay_path is not None:
+        _save_overlay(image, measurement, overlay_path, widths_only, preview_max_side)
+    return measurement
+
+
+def process_image(image_path: PathInput, *, overlay_path: Optional[PathInput] = None, edge: str = "inner",
+                  options: MeasurementOptions = DEFAULT_OPTIONS, widths_only: bool = True,
+                  preview_max_side: Optional[int] = None) -> NotchMeasurement:
+    """Read and measure one image, optionally saving a preview to overlay_path.
+
+    Returns coordinates and widths in original image pixels. Raises
+    NotchMeasurementError if decoding or measurement fails and OSError on I/O errors.
+    """
+    source = Path(image_path).expanduser()
+    overlay = Path(overlay_path).expanduser() if overlay_path is not None else None
+    if overlay is not None and _absolute_path(overlay) == _absolute_path(source):
+        raise ValueError("overlay_path must be different from the input image path")
+    _validate_preview_size(preview_max_side)
+    return _process_image_data(source.read_bytes(), overlay, edge, options, widths_only, preview_max_side)
+
+
+def _validate_preview_size(max_side: Optional[int]) -> None:
+    if max_side is not None and (type(max_side) is not int or not 320 <= max_side <= 8000):
+        raise ValueError("preview_max_side must be null or an integer in 320..8000")
+
+
 @dataclass(frozen=True)
 class _BatchConfig:
     input_dir: Optional[Path] = None
     output_dir: Optional[Path] = None
     recursive: bool = True
-    extensions: Tuple[str, ...] = tuple(sorted(IMAGE_SUFFIXES))
+    extensions: Tuple[str, ...] = DEFAULT_EXTENSIONS
     edge: str = "inner"
     um_per_pixel: Optional[float] = None
     preview: str = "widths"
     preview_max_side: Optional[int] = None
     measurement: MeasurementOptions = DEFAULT_OPTIONS
 
+    def __post_init__(self) -> None:
+        if type(self.recursive) is not bool:
+            raise ValueError("recursive must be true or false")
+        if self.edge not in ("inner", "strongest"):
+            raise ValueError("edge must be inner or strongest")
+        if self.preview not in ("widths", "full", "none"):
+            raise ValueError("preview must be widths, full or none")
+        _validate_preview_size(self.preview_max_side)
+        scale = self.um_per_pixel
+        if scale is not None and (type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0):
+            raise ValueError("um_per_pixel must be null or a positive finite number")
+        extensions = self.extensions
+        if (not isinstance(extensions, (tuple, list)) or not extensions
+                or any(not isinstance(ext, str) or ext.lower() not in IMAGE_SUFFIXES for ext in extensions)):
+            raise ValueError("extensions must contain supported suffixes: {}".format(", ".join(DEFAULT_EXTENSIONS)))
+        object.__setattr__(self, "extensions", tuple(ext.lower() for ext in extensions))
 
-def _load_config(path: Path) -> _BatchConfig:
+
+def _load_config(path: Path, um_per_pixel: Optional[float]) -> _BatchConfig:
     path = _absolute_path(path)
     config = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(config, dict):
@@ -510,23 +621,110 @@ def _load_config(path: Path) -> _BatchConfig:
             if not isinstance(value, str) or not value.strip():
                 raise ValueError("{} must be a folder path".format(name))
             config[name] = _absolute_path(path.parent / Path(value).expanduser())
-    if "extensions" in config:
-        extensions = config["extensions"]
-        if (not isinstance(extensions, list) or not extensions
-                or any(not isinstance(ext, str) or ext.lower() not in IMAGE_SUFFIXES for ext in extensions)):
-            raise ValueError("extensions must contain supported suffixes: {}".format(", ".join(sorted(IMAGE_SUFFIXES))))
-        config["extensions"] = tuple(ext.lower() for ext in extensions)
-    batch = _BatchConfig(measurement=MeasurementOptions(**geometry), **config)
-    if type(batch.recursive) is not bool:
-        raise ValueError("recursive must be true or false")
-    if batch.edge not in ("inner", "strongest"):
-        raise ValueError("edge must be inner or strongest")
-    if batch.preview not in ("widths", "full", "none"):
-        raise ValueError("preview must be widths, full or none")
-    if batch.preview_max_side is not None and (
-            type(batch.preview_max_side) is not int or not 320 <= batch.preview_max_side <= 8000):
-        raise ValueError("preview_max_side must be null or an integer in 320..8000")
-    return batch
+    if um_per_pixel is not None:
+        config["um_per_pixel"] = um_per_pixel
+    return _BatchConfig(measurement=MeasurementOptions(**geometry), **config)
+
+
+def _run_batch(source: Path, csv_path: Path, overlays: Optional[Path], config: _BatchConfig) -> BatchResult:
+    if csv_path.suffix.lower() != ".csv" or _absolute_path(csv_path) == _absolute_path(source):
+        raise ValueError("CSV output must be a separate .csv file")
+
+    mirror_folders = config.output_dir is not None and source.is_dir()
+    excluded_folders = []
+    if source.is_dir():
+        input_folder = _absolute_path(source)
+        for path in (config.output_dir, overlays):
+            if path is None:
+                continue
+            resolved = _absolute_path(path)
+            if input_folder == resolved:
+                raise ValueError("use a separate folder for results and overlays")
+            if input_folder in resolved.parents:
+                excluded_folders.append(resolved.relative_to(input_folder))
+
+    levels = config.measurement.depth_percentages
+    scale = config.um_per_pixel
+    columns = ["image", "status", "error", "depth_direction", "depth_px"]
+    columns += ["width_{}_px".format(p) for p in levels]
+    if scale is not None:
+        columns += ["depth_um"] + ["width_{}_um".format(p) for p in levels]
+    if config.output_dir is not None:
+        columns.append("overlay")
+
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    if overlays is not None:
+        overlays.mkdir(parents=True, exist_ok=True)
+
+    widths_only = config.preview == "widths"
+    extension = ".png" if widths_only else ".jpg"
+    entries = []
+    with csv_path.open("w", newline="", encoding="utf-8-sig") as output:
+        writer = csv.DictWriter(output, fieldnames=columns)
+        writer.writeheader()
+        images = _images(source, config.extensions, config.recursive, tuple(excluded_folders))
+        for index, (name, read_image) in enumerate(images, 1):
+            overlay_path = None
+            if overlays is not None:
+                if mirror_folders:
+                    relative = Path(name)
+                    overlay_path = overlays / relative.parent / (relative.name + extension)
+                else:
+                    stem = PurePosixPath(name.replace("\\", "/")).stem
+                    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", stem)[:120]
+                    overlay_path = overlays / "{:03d}_{}_notch{}".format(index, stem, extension)
+
+            row = {"image": name}
+            try:
+                result = _process_image_data(read_image(), overlay_path, config.edge, config.measurement,
+                                             widths_only, config.preview_max_side)
+            except (NotchMeasurementError, cv2.error, OSError, zipfile.BadZipFile) as exc:
+                entries.append(ImageResult(name, error=str(exc)))
+                row.update(status="error", error=str(exc))
+            else:
+                entries.append(ImageResult(name, measurement=result, overlay_path=overlay_path))
+                row.update(status="ok", depth_direction=result.direction, depth_px="{:.3f}".format(result.depth_px))
+                for section in result.sections:
+                    row["width_{}_px".format(section.percent)] = "{:.3f}".format(section.width_px)
+                if scale is not None:
+                    row["depth_um"] = "{:.3f}".format(result.depth_px * scale)
+                    for section in result.sections:
+                        row["width_{}_um".format(section.percent)] = "{:.3f}".format(section.width_px * scale)
+                if overlay_path is not None and config.output_dir is not None:
+                    try:
+                        row["overlay"] = os.path.relpath(overlay_path, csv_path.parent)
+                    except ValueError:  # Windows cannot express relative paths between drives.
+                        row["overlay"] = os.path.abspath(overlay_path)
+            writer.writerow(row)
+
+    return BatchResult(csv_path, overlays, tuple(entries))
+
+
+def process_folder(input_dir: PathInput, output_dir: PathInput, *, options: MeasurementOptions = DEFAULT_OPTIONS,
+                   edge: str = "inner", recursive: bool = True, extensions: Tuple[str, ...] = DEFAULT_EXTENSIONS,
+                   um_per_pixel: Optional[float] = None, preview: str = "widths",
+                   preview_max_side: Optional[int] = None, csv_path: Optional[PathInput] = None,
+                   overlays_dir: Optional[PathInput] = None) -> BatchResult:
+    """Measure all supported images in a folder and return per-image results.
+
+    Writes notch_measurements.csv and, by default, width previews under output_dir.
+    Use preview="none" for CSV only or provide csv_path and overlays_dir to save
+    to other paths. Files that fail are reported in the result and CSV.
+    """
+    source = _absolute_path(Path(input_dir).expanduser())
+    if not source.is_dir():
+        raise NotADirectoryError("input_dir must point to an image folder: {}".format(source))
+    destination = _absolute_path(Path(output_dir).expanduser())
+    config = _BatchConfig(output_dir=destination, recursive=recursive, extensions=extensions, edge=edge,
+                          um_per_pixel=um_per_pixel, preview=preview, preview_max_side=preview_max_side,
+                          measurement=options)
+    csv_output = destination / "notch_measurements.csv"
+    if csv_path is not None:
+        csv_output = _absolute_path(Path(csv_path).expanduser())
+    overlays = None
+    if config.preview != "none":
+        overlays = destination / "overlays" if overlays_dir is None else _absolute_path(Path(overlays_dir).expanduser())
+    return _run_batch(source, csv_output, overlays, config)
 
 
 def main(argv: Optional[Tuple[str, ...]] = None) -> int:
@@ -542,7 +740,8 @@ def main(argv: Optional[Tuple[str, ...]] = None) -> int:
     parser.add_argument("--um-per-pixel", type=float, help="Optional calibrated, isotropic micrometers per input pixel")
     args = parser.parse_args(argv)
     try:
-        config = _load_config(args.config) if args.config else _BatchConfig()
+        config = (_load_config(args.config, args.um_per_pixel) if args.config
+                  else _BatchConfig(um_per_pixel=args.um_per_pixel))
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     source = args.input or config.input_dir
@@ -556,10 +755,6 @@ def main(argv: Optional[Tuple[str, ...]] = None) -> int:
     if args.config and output_dir is None:
         parser.error("Set output_dir in the configuration or pass --output-dir")
 
-    scale = args.um_per_pixel if args.um_per_pixel is not None else config.um_per_pixel
-    if scale is not None and (type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0):
-        parser.error("um_per_pixel must be null or a positive finite number")
-    edge = args.edge or config.edge
     csv_path = args.csv or (output_dir or Path(".")) / "notch_measurements.csv"
     preview = "widths" if args.widths_only else (config.preview if output_dir else "full")
     overlays = args.overlays
@@ -571,94 +766,22 @@ def main(argv: Optional[Tuple[str, ...]] = None) -> int:
     if preview == "none":
         overlays = None
 
-    if csv_path.suffix.lower() != ".csv" or _absolute_path(csv_path) == _absolute_path(source):
-        parser.error("--csv must be a separate .csv file")
-    mirror_folders = output_dir is not None and source.is_dir()
-    excluded_folders = []
-    if source.is_dir():
-        input_folder = _absolute_path(source)
-        for path in (output_dir, overlays):
-            if path is None:
-                continue
-            resolved = _absolute_path(path)
-            if input_folder == resolved:
-                parser.error("use a separate folder for results and overlays")
-            if input_folder in resolved.parents:
-                excluded_folders.append(resolved.relative_to(input_folder))
-
-    levels = config.measurement.depth_percentages
-    columns = ["image", "status", "error", "depth_direction", "depth_px"]
-    columns += ["width_{}_px".format(p) for p in levels]
-    if scale is not None:
-        columns += ["depth_um"] + ["width_{}_um".format(p) for p in levels]
-    if output_dir:
-        columns.append("overlay")
-
-    total = succeeded = 0
     try:
-        csv_path.parent.mkdir(parents=True, exist_ok=True)
-        if overlays:
-            overlays.mkdir(parents=True, exist_ok=True)
-        with csv_path.open("w", newline="", encoding="utf-8-sig") as output:
-            writer = csv.DictWriter(output, fieldnames=columns)
-            writer.writeheader()
-            for name, read_image in _images(source, config.extensions, config.recursive, tuple(excluded_folders)):
-                total += 1
-                row = {"image": name}
-                try:
-                    data = read_image()
-                    if not data:
-                        raise NotchMeasurementError("Image is empty")
-                    image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
-                    result = measure_notch(image, edge=edge, options=config.measurement)
-                    if overlays:
-                        if preview == "widths":
-                            overlay = draw_measurement(image, result, config.preview_max_side or 1200, widths_only=True)
-                            extension = ".png"
-                            encode_options = [cv2.IMWRITE_PNG_COMPRESSION, 4]
-                        else:
-                            overlay = draw_measurement(image, result, config.preview_max_side or 1400)
-                            extension = ".jpg"
-                            encode_options = [cv2.IMWRITE_JPEG_QUALITY, 91]
-                        ok, encoded = cv2.imencode(extension, overlay, encode_options)
-                        if not ok:
-                            raise OSError("Could not encode overlay image")
-                        if mirror_folders:
-                            relative = Path(name)
-                            overlay_path = overlays / relative.parent / (relative.name + extension)
-                        else:
-                            stem = PurePosixPath(name.replace("\\", "/")).stem
-                            stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", stem)[:120]
-                            overlay_path = overlays / "{:03d}_{}_notch{}".format(total, stem, extension)
-                        overlay_path.parent.mkdir(parents=True, exist_ok=True)
-                        overlay_path.write_bytes(encoded.tobytes())
-                        if output_dir:
-                            try:
-                                row["overlay"] = os.path.relpath(overlay_path, csv_path.parent)
-                            except ValueError:  # Windows cannot express relative paths between drives.
-                                row["overlay"] = os.path.abspath(overlay_path)
-                    row.update(status="ok", depth_direction=result.direction, depth_px="{:.3f}".format(result.depth_px))
-                    for section in result.sections:
-                        row["width_{}_px".format(section.percent)] = "{:.3f}".format(section.width_px)
-                    if scale is not None:
-                        row["depth_um"] = "{:.3f}".format(result.depth_px * scale)
-                        for section in result.sections:
-                            row["width_{}_um".format(section.percent)] = "{:.3f}".format(section.width_px * scale)
-                    succeeded += 1
-                except (NotchMeasurementError, cv2.error, OSError, zipfile.BadZipFile) as exc:
-                    row.update(status="error", error=str(exc))
-                    print("{}: {}".format(name, exc), file=sys.stderr)
-                writer.writerow(row)
+        config = replace(config, output_dir=output_dir, edge=args.edge or config.edge, preview=preview)
+        result = _run_batch(source, csv_path, overlays, config)
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    if not total:
+    for image in result.images:
+        if not image.ok:
+            print("{}: {}".format(image.image, image.error), file=sys.stderr)
+    if not result.total:
         print("No supported images found", file=sys.stderr)
         return 2
-    print("Measured {} / {} images. CSV: {}".format(succeeded, total, csv_path))
-    if overlays:
-        print("Previews: {}".format(overlays))
-    return 0 if total == succeeded else 1
+    print("Measured {} / {} images. CSV: {}".format(result.succeeded, result.total, result.csv_path))
+    if result.overlays_dir is not None:
+        print("Previews: {}".format(result.overlays_dir))
+    return 1 if result.failed else 0
 
 
 if __name__ == "__main__":
