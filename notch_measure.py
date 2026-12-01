@@ -1,14 +1,11 @@
 """Measure the width of a side-facing U notch in a close-up image."""
 
-import argparse
 import csv
-import json
 import math
 import os
 import re
-import sys
 import zipfile
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Callable, Dict, Iterator, Optional, Tuple, Union
@@ -605,27 +602,6 @@ class _BatchConfig:
         object.__setattr__(self, "extensions", tuple(ext.lower() for ext in extensions))
 
 
-def _load_config(path: Path, um_per_pixel: Optional[float]) -> _BatchConfig:
-    path = _absolute_path(path)
-    config = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(config, dict):
-        raise ValueError("Configuration must be a JSON object")
-    geometry = {field.name: config.pop(field.name) for field in fields(MeasurementOptions) if field.name in config}
-    unknown = config.keys() - {field.name for field in fields(_BatchConfig) if field.name != "measurement"}
-    if unknown:
-        raise ValueError("Unknown configuration keys: {}".format(", ".join(sorted(unknown))))
-
-    for name in ("input_dir", "output_dir"):
-        if name in config:
-            value = config[name]
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError("{} must be a folder path".format(name))
-            config[name] = _absolute_path(path.parent / Path(value).expanduser())
-    if um_per_pixel is not None:
-        config["um_per_pixel"] = um_per_pixel
-    return _BatchConfig(measurement=MeasurementOptions(**geometry), **config)
-
-
 def _run_batch(source: Path, csv_path: Path, overlays: Optional[Path], config: _BatchConfig) -> BatchResult:
     if csv_path.suffix.lower() != ".csv" or _absolute_path(csv_path) == _absolute_path(source):
         raise ValueError("CSV output must be a separate .csv file")
@@ -725,6 +701,36 @@ def process_folder(input_dir: PathInput, output_dir: PathInput, *, options: Meas
     if config.preview != "none":
         overlays = destination / "overlays" if overlays_dir is None else _absolute_path(Path(overlays_dir).expanduser())
     return _run_batch(source, csv_output, overlays, config)
+
+
+# ===== 복사 범위 끝 =====
+# 다른 프로그램에 붙여 넣을 때는 첫 줄부터 위 표시 직전까지 복사하세요.
+
+import argparse
+import json
+import sys
+from dataclasses import fields
+
+
+def _load_config(path: Path, um_per_pixel: Optional[float]) -> _BatchConfig:
+    path = _absolute_path(path)
+    config = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(config, dict):
+        raise ValueError("Configuration must be a JSON object")
+    geometry = {field.name: config.pop(field.name) for field in fields(MeasurementOptions) if field.name in config}
+    unknown = config.keys() - {field.name for field in fields(_BatchConfig) if field.name != "measurement"}
+    if unknown:
+        raise ValueError("Unknown configuration keys: {}".format(", ".join(sorted(unknown))))
+
+    for name in ("input_dir", "output_dir"):
+        if name in config:
+            value = config[name]
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("{} must be a folder path".format(name))
+            config[name] = _absolute_path(path.parent / Path(value).expanduser())
+    if um_per_pixel is not None:
+        config["um_per_pixel"] = um_per_pixel
+    return _BatchConfig(measurement=MeasurementOptions(**geometry), **config)
 
 
 def _report_batch(result: BatchResult) -> int:

@@ -41,13 +41,11 @@ python .\notch_measure.py
 
 ## Python에서 직접 호출
 
-`notch_measure.py` 한 파일을 호출할 프로그램 옆에 복사하고 해당 환경에 NumPy와 OpenCV를 설치합니다. 가져온 함수에 이미지와 옵션을 전달하면 호출한 측정이나 그리기만 실행됩니다.
+`notch_measure.py`의 첫 줄부터 `# ===== 복사 범위 끝 =====` 표시 바로 위까지 복사해 사용 중인 `.py` 파일의 최상위에 붙여 넣습니다. 기존 파일에 `from __future__` 문이 있다면 그 아래에 두고, 측정 함수를 호출하는 코드보다 앞에 배치합니다. 실행 환경에는 NumPy와 OpenCV가 필요합니다. 측정과 저장은 붙여 넣은 함수를 호출할 때 실행되며, 이미지와 옵션은 함수 인수로 전달합니다.
 
 이미지 처리 파이프라인에서 OpenCV 배열을 받아서 측정하고 오버레이를 만듭니다.
 
 ```python
-from notch_measure import MeasurementOptions, draw_measurement, measure_notch
-
 settings = MeasurementOptions(depth_percentages=(20, 40, 60, 80))
 result = measure_notch(image, options=settings)
 width_20 = result.widths_px[20]
@@ -59,8 +57,6 @@ marked = draw_measurement(image, result, max_side=1200, widths_only=True)
 다른 프로그램에서 폴더 전체를 처리할 때는 `process_folder()`를 사용합니다.
 
 ```python
-from notch_measure import MeasurementOptions, process_folder
-
 settings = MeasurementOptions(
     depth_percentages=(20, 40, 60, 80),
     roi=None,  # 필요하면 (x, y, 폭, 높이)를 지정
@@ -88,8 +84,6 @@ for entry in batch.images:
 이미지 한 장을 파일에서 읽어 측정할 때는 `process_image()`를 사용합니다.
 
 ```python
-from notch_measure import MeasurementOptions, process_image
-
 result = process_image(
     "D:/wafer/images/001.png",
     options=MeasurementOptions(depth_percentages=(20, 40, 60, 80)),
