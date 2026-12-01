@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+/images/
+/results/
+/examples/
+/README_KO.md
+/notch_overlays/
+/notch_results/
+/notch_measurements.csv
+/sample_results.csv
+/notch_config.local.json
