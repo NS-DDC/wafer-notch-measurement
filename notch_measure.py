@@ -47,6 +47,11 @@ class NotchMeasurement:
         """Map each measured depth percentage to its width in input pixels."""
         return {section.percent: section.width_px for section in self.sections}
 
+    def widths_um(self, um_per_pixel: float) -> Dict[int, float]:
+        """Map each measured depth percentage to its calibrated width in um."""
+        _validate_um_per_pixel(um_per_pixel)
+        return {section.percent: section.width_px * um_per_pixel for section in self.sections}
+
 
 @dataclass(frozen=True)
 class ImageResult:
@@ -404,7 +409,19 @@ def measure_notch(image: np.ndarray, *, edge: str = "inner",
                    sections=sections)
 
 
-def _draw_widths(canvas: np.ndarray, measurement: NotchMeasurement, size: float) -> None:
+def _validate_um_per_pixel(scale: float) -> None:
+    if type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0:
+        raise ValueError("um_per_pixel must be a positive finite number in um/px")
+
+
+def _width_label(section: NotchSection, um_per_pixel: Optional[float]) -> str:
+    if um_per_pixel is None:
+        return "{}%  {:,.1f} px".format(section.percent, section.width_px)
+    return "{}%  {:,.2f} um".format(section.percent, section.width_px * um_per_pixel)
+
+
+def _draw_widths(canvas: np.ndarray, measurement: NotchMeasurement, size: float,
+                 um_per_pixel: Optional[float]) -> None:
     height, width = canvas.shape[:2]
     style_scale = min(height / 1200.0, width / 400.0)
     ink = (21, 22, 23)
@@ -420,7 +437,7 @@ def _draw_widths(canvas: np.ndarray, measurement: NotchMeasurement, size: float)
         return tuple(int(round((value + 0.5) * size - 0.5)) for value in point)
 
     for section in measurement.sections:
-        if not 0 < section.percent < 100:
+        if section.percent == 100:
             continue
         upper, lower = xy(section.upper_xy), xy(section.lower_xy)
         cv2.line(canvas, upper, lower, ink, max(2, round(8 * style_scale)), cv2.LINE_AA)
@@ -428,7 +445,7 @@ def _draw_widths(canvas: np.ndarray, measurement: NotchMeasurement, size: float)
         for point in (upper, lower):
             cv2.circle(canvas, point, max(2, round(7 * style_scale)), ink, -1, cv2.LINE_AA)
             cv2.circle(canvas, point, max(1, round(4 * style_scale)), cyan, -1, cv2.LINE_AA)
-        labels.append((upper, "{}%  {:,.1f} px".format(section.percent, section.width_px)))
+        labels.append((upper, _width_label(section, um_per_pixel)))
 
     previous_bottom = 0
     for (x, y), label in labels:
@@ -445,8 +462,10 @@ def _draw_widths(canvas: np.ndarray, measurement: NotchMeasurement, size: float)
 
 
 def draw_measurement(image: np.ndarray, measurement: NotchMeasurement, max_side: int = 1400,
-                     *, widths_only: bool = False) -> np.ndarray:
-    """Draw measurement lines on an 8-bit color preview."""
+                     *, widths_only: bool = False, um_per_pixel: Optional[float] = None) -> np.ndarray:
+    """Draw measurement lines on a preview, with calibrated um labels when supplied."""
+    if um_per_pixel is not None:
+        _validate_um_per_pixel(um_per_pixel)
     gray = _to_gray(image)
     if image.dtype == np.uint8 and image.ndim == 3 and image.shape[2] == 3:
         canvas = image.copy()
@@ -459,7 +478,7 @@ def draw_measurement(image: np.ndarray, measurement: NotchMeasurement, max_side:
         interpolation = cv2.INTER_AREA if size < 1.0 else cv2.INTER_LINEAR
         canvas = cv2.resize(canvas, None, fx=size, fy=size, interpolation=interpolation)
     if widths_only:
-        _draw_widths(canvas, measurement, size)
+        _draw_widths(canvas, measurement, size, um_per_pixel)
         return canvas
 
     def xy(p: Point) -> Tuple[int, int]:
@@ -477,7 +496,7 @@ def draw_measurement(image: np.ndarray, measurement: NotchMeasurement, max_side:
         mid_x = (upper[0] + lower[0]) // 2
         center_y = (upper[1] + lower[1]) // 2
         label_y = max(20, center_y - round(canvas.shape[0] * (0.33 - 0.00275 * section.percent)))
-        label = "{}%  {:.1f} px".format(section.percent, section.width_px)
+        label = _width_label(section, um_per_pixel)
         label_width = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, font_size, thickness)[0][0]
         label_x = max(3, min(mid_x + 7, canvas.shape[1] - label_width - 5))
         cv2.putText(canvas, label, (label_x, label_y), cv2.FONT_HERSHEY_SIMPLEX,
@@ -517,7 +536,7 @@ def _absolute_path(path: Path) -> Path:
 
 
 def _save_overlay(image: np.ndarray, measurement: NotchMeasurement, path: Path, widths_only: bool,
-                  max_side: Optional[int]) -> None:
+                  max_side: Optional[int], um_per_pixel: Optional[float]) -> None:
     extension = path.suffix.lower()
     if extension == ".png":
         encoding = [cv2.IMWRITE_PNG_COMPRESSION, 4]
@@ -527,7 +546,7 @@ def _save_overlay(image: np.ndarray, measurement: NotchMeasurement, path: Path, 
         raise ValueError("overlay_path must use .png, .jpg or .jpeg")
     if max_side is None:
         max_side = 1200 if widths_only else 1400
-    overlay = draw_measurement(image, measurement, max_side, widths_only=widths_only)
+    overlay = draw_measurement(image, measurement, max_side, widths_only=widths_only, um_per_pixel=um_per_pixel)
     ok, buffer = cv2.imencode(extension, overlay, encoding)
     if not ok:
         raise OSError("Could not encode overlay image")
@@ -536,7 +555,8 @@ def _save_overlay(image: np.ndarray, measurement: NotchMeasurement, path: Path, 
 
 
 def _process_image_data(data: bytes, overlay_path: Optional[Path], edge: str, options: MeasurementOptions,
-                        widths_only: bool, preview_max_side: Optional[int]) -> NotchMeasurement:
+                        widths_only: bool, preview_max_side: Optional[int],
+                        um_per_pixel: Optional[float]) -> NotchMeasurement:
     if not data:
         raise NotchMeasurementError("Image is empty")
     try:
@@ -547,16 +567,17 @@ def _process_image_data(data: bytes, overlay_path: Optional[Path], edge: str, op
         raise NotchMeasurementError("Could not decode image")
     measurement = measure_notch(image, edge=edge, options=options)
     if overlay_path is not None:
-        _save_overlay(image, measurement, overlay_path, widths_only, preview_max_side)
+        _save_overlay(image, measurement, overlay_path, widths_only, preview_max_side, um_per_pixel)
     return measurement
 
 
 def process_image(image_path: PathInput, *, overlay_path: Optional[PathInput] = None, edge: str = "inner",
                   options: MeasurementOptions = DEFAULT_OPTIONS, widths_only: bool = True,
-                  preview_max_side: Optional[int] = None) -> NotchMeasurement:
+                  preview_max_side: Optional[int] = None, um_per_pixel: Optional[float] = None) -> NotchMeasurement:
     """Read and measure one image, optionally saving a preview to overlay_path.
 
-    Returns coordinates and widths in original image pixels. Raises
+    Returns coordinates and widths in original image pixels. The optional
+    um_per_pixel value controls the preview labels. Raises
     NotchMeasurementError if decoding or measurement fails and OSError on I/O errors.
     """
     source = Path(image_path).expanduser()
@@ -564,7 +585,9 @@ def process_image(image_path: PathInput, *, overlay_path: Optional[PathInput] = 
     if overlay is not None and _absolute_path(overlay) == _absolute_path(source):
         raise ValueError("overlay_path must be different from the input image path")
     _validate_preview_size(preview_max_side)
-    return _process_image_data(source.read_bytes(), overlay, edge, options, widths_only, preview_max_side)
+    if um_per_pixel is not None:
+        _validate_um_per_pixel(um_per_pixel)
+    return _process_image_data(source.read_bytes(), overlay, edge, options, widths_only, preview_max_side, um_per_pixel)
 
 
 def _validate_preview_size(max_side: Optional[int]) -> None:
@@ -592,9 +615,8 @@ class _BatchConfig:
         if self.preview not in ("widths", "full", "none"):
             raise ValueError("preview must be widths, full or none")
         _validate_preview_size(self.preview_max_side)
-        scale = self.um_per_pixel
-        if scale is not None and (type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0):
-            raise ValueError("um_per_pixel must be null or a positive finite number")
+        if self.um_per_pixel is not None:
+            _validate_um_per_pixel(self.um_per_pixel)
         extensions = self.extensions
         if (not isinstance(extensions, (tuple, list)) or not extensions
                 or any(not isinstance(ext, str) or ext.lower() not in IMAGE_SUFFIXES for ext in extensions)):
@@ -653,7 +675,7 @@ def _run_batch(source: Path, csv_path: Path, overlays: Optional[Path], config: _
             row = {"image": name}
             try:
                 result = _process_image_data(read_image(), overlay_path, config.edge, config.measurement,
-                                             widths_only, config.preview_max_side)
+                                             widths_only, config.preview_max_side, scale)
             except (NotchMeasurementError, cv2.error, OSError, zipfile.BadZipFile) as exc:
                 entries.append(ImageResult(name, error=str(exc)))
                 row.update(status="error", error=str(exc))
@@ -746,6 +768,23 @@ def _report_batch(result: BatchResult) -> int:
     return 1 if result.failed else 0
 
 
+def _prompt_um_per_pixel() -> Optional[float]:
+    while True:
+        try:
+            value = input("1 pixel in um (e.g. 0.5, Enter to use px): ").strip()
+        except EOFError:
+            return None
+        if not value:
+            return None
+        try:
+            scale = float(value)
+            _validate_um_per_pixel(scale)
+        except ValueError:
+            print("Enter a positive number in um/px.", file=sys.stderr)
+        else:
+            return scale
+
+
 def main(argv: Optional[Tuple[str, ...]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, nargs="?", help="Input folder, single image, or ZIP")
@@ -754,9 +793,9 @@ def main(argv: Optional[Tuple[str, ...]] = None) -> int:
     parser.add_argument("--csv", type=Path, help="Override the output CSV path")
     parser.add_argument("--overlays", type=Path, help="Optional folder for marked previews")
     parser.add_argument("--widths-only", action="store_true",
-                        help="Save 20/40/60/80%% width previews as PNG (default folder: notch_overlays)")
+                        help="Save 0/20/40/60/80%% width previews as PNG (default folder: notch_overlays)")
     parser.add_argument("--edge", choices=("inner", "strongest"), help="Contour choice for reflective bands")
-    parser.add_argument("--um-per-pixel", type=float, help="Optional calibrated, isotropic micrometers per input pixel")
+    parser.add_argument("--um-per-pixel", type=float, help="Micrometers per input pixel for CSV and preview labels")
     args = parser.parse_args(argv)
     try:
         config = (_load_config(args.config, args.um_per_pixel) if args.config
@@ -813,12 +852,14 @@ if __name__ == "__main__":
         EDGE = "inner"  # "inner" 또는 "strongest"
         RECURSIVE = True  # 하위 폴더 포함
         EXTENSIONS = DEFAULT_EXTENSIONS  # 예: (".png", ".jpg")
-        UM_PER_PIXEL = None  # 예: 0.5, 픽셀당 µm 보정값
+        UM_PER_PIXEL = None  # 예: 0.5. None이면 터미널에서 직접 입력
         PREVIEW = "widths"  # "widths", "full", "none" 중 선택
         PREVIEW_MAX_SIDE = 1200  # 미리보기의 최대 변 길이
         CSV_PATH = None  # None이면 OUTPUT_DIR / "notch_measurements.csv"
         OVERLAYS_DIR = None  # None이면 OUTPUT_DIR / "overlays"
 
+        if UM_PER_PIXEL is None and sys.stdin is not None and sys.stdin.isatty():
+            UM_PER_PIXEL = _prompt_um_per_pixel()
         batch = process_folder(
             INPUT_DIR,
             OUTPUT_DIR,
