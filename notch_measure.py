@@ -727,6 +727,19 @@ def process_folder(input_dir: PathInput, output_dir: PathInput, *, options: Meas
     return _run_batch(source, csv_output, overlays, config)
 
 
+def _report_batch(result: BatchResult) -> int:
+    for image in result.images:
+        if not image.ok:
+            print("{}: {}".format(image.image, image.error), file=sys.stderr)
+    if not result.total:
+        print("No supported images found", file=sys.stderr)
+        return 2
+    print("Measured {} / {} images. CSV: {}".format(result.succeeded, result.total, result.csv_path))
+    if result.overlays_dir is not None:
+        print("Previews: {}".format(result.overlays_dir))
+    return 1 if result.failed else 0
+
+
 def main(argv: Optional[Tuple[str, ...]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, nargs="?", help="Input folder, single image, or ZIP")
@@ -772,17 +785,48 @@ def main(argv: Optional[Tuple[str, ...]] = None) -> int:
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    for image in result.images:
-        if not image.ok:
-            print("{}: {}".format(image.image, image.error), file=sys.stderr)
-    if not result.total:
-        print("No supported images found", file=sys.stderr)
-        return 2
-    print("Measured {} / {} images. CSV: {}".format(result.succeeded, result.total, result.csv_path))
-    if result.overlays_dir is not None:
-        print("Previews: {}".format(result.overlays_dir))
-    return 1 if result.failed else 0
+    return _report_batch(result)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if len(sys.argv) > 1:
+        sys.exit(main())
+
+    try:
+        # 인수 없이 실행할 때 여기서 경로와 측정값을 바꾸세요.
+        INPUT_DIR = Path(__file__).parent / "images"   # 예: r"D:\wafer\images"
+        OUTPUT_DIR = Path(__file__).parent / "results"  # 예: r"D:\wafer\results"
+
+        OPTIONS = MeasurementOptions(
+            depth_percentages=(0, 20, 40, 60, 80, 100),
+            roi=None,  # 전체 이미지 또는 (x, y, 폭, 높이)
+            search_x_fraction=(0.05, 0.95),  # 가로 탐색 범위
+            rim_fraction=0.10,  # 입구 기준선에 사용할 위아래 행 비율
+            min_depth_fraction=0.035,  # 이미지 폭 대비 최소 검출 깊이
+        )
+        EDGE = "inner"  # "inner" 또는 "strongest"
+        RECURSIVE = True  # 하위 폴더 포함
+        EXTENSIONS = DEFAULT_EXTENSIONS  # 예: (".png", ".jpg")
+        UM_PER_PIXEL = None  # 예: 0.5, 픽셀당 µm 보정값
+        PREVIEW = "widths"  # "widths", "full", "none" 중 선택
+        PREVIEW_MAX_SIDE = 1200  # 미리보기의 최대 변 길이
+        CSV_PATH = None  # None이면 OUTPUT_DIR / "notch_measurements.csv"
+        OVERLAYS_DIR = None  # None이면 OUTPUT_DIR / "overlays"
+
+        batch = process_folder(
+            INPUT_DIR,
+            OUTPUT_DIR,
+            options=OPTIONS,
+            edge=EDGE,
+            recursive=RECURSIVE,
+            extensions=EXTENSIONS,
+            um_per_pixel=UM_PER_PIXEL,
+            preview=PREVIEW,
+            preview_max_side=PREVIEW_MAX_SIDE,
+            csv_path=CSV_PATH,
+            overlays_dir=OVERLAYS_DIR,
+        )
+    except (OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(2)
+    sys.exit(_report_batch(batch))
