@@ -1,0 +1,130 @@
+{
+  "date": "2026-12-02",
+  "detector_baseline_commit": "9b2790e785e5ad3defd4381ae1fa45d7dbd5935e",
+  "dataset": "10 matched ImageGen pairs, brighter white reflection inside the wafer bevel",
+  "unit": "original image px",
+  "unlabeled": true,
+  "tested_python_versions": [
+    "3.8.10",
+    "3.9.13"
+  ],
+  "opencv": "4.11.0",
+  "numpy": "1.24.4",
+  "csv_byte_identical_across_python_versions": true,
+  "images": 20,
+  "mode_runs_per_runtime": 40,
+  "white_region_fraction_proxy": {
+    "before_median_percent": 7.173,
+    "after_median_percent": 26.274,
+    "increased_cases": 10,
+    "total": 10
+  },
+  "phases": {
+    "before": {
+      "measured": {
+        "inner": {
+          "normal": 5,
+          "defect": 5
+        },
+        "white_background": {
+          "normal": 5,
+          "defect": 5
+        }
+      },
+      "abs_difference_between_modes_for_0_percent_width": {
+        "median_px": 0.638521,
+        "max_px": 136.763808,
+        "max_case": "D05.png"
+      }
+    },
+    "after": {
+      "measured": {
+        "inner": {
+          "normal": 5,
+          "defect": 5
+        },
+        "white_background": {
+          "normal": 5,
+          "defect": 5
+        }
+      },
+      "abs_difference_between_modes_for_0_percent_width": {
+        "median_px": 0.06657,
+        "max_px": 77.445702,
+        "max_case": "N12.png"
+      }
+    }
+  },
+  "paired_images": [
+    {
+      "file": "D01.png",
+      "group": "defect",
+      "before_sha256": "0b91720b460f6ef123e6aca4930845d2a65523137745f5e2033df273764dbcff",
+      "after_sha256": "49dd5a5c25c705245472080c5ba0dee709c2d0df4e633a2206ab306186c2bc3a",
+      "white_delta_percentage_points": 24.918
+    },
+    {
+      "file": "D03.png",
+      "group": "defect",
+      "before_sha256": "133e26c41d51bd2348277dbc71b2e8aa69992c0303e33937a688dda27c6ff910",
+      "after_sha256": "4f7884b1c33f099df335efe75df27b4e415e63ace5c33f4f74bb7686f565e925",
+      "white_delta_percentage_points": 17.426
+    },
+    {
+      "file": "D05.png",
+      "group": "defect",
+      "before_sha256": "03085ab390c56964ac689adc96c98fa9274d56441075ec2ae732a60cd6c9fb4a",
+      "after_sha256": "60d62cd94065f84f2e65b86267f43ef4eb26e26ec4b0889d5084274b25cfa7f1",
+      "white_delta_percentage_points": 24.535
+    },
+    {
+      "file": "D06.png",
+      "group": "defect",
+      "before_sha256": "a29dfe3a6a096296184498defd066dc274331f9e8c3ee933ed4465717b00df0c",
+      "after_sha256": "1dbf207662f9e5937d975d219012dcae3579301732c9cf7bdaae668071f5b6df",
+      "white_delta_percentage_points": 18.239
+    },
+    {
+      "file": "D09.png",
+      "group": "defect",
+      "before_sha256": "7e7fa221032db42fdccadababf3f7a5a0606527a88ac7308cb8decf86e5d4772",
+      "after_sha256": "845137b6862789955a44d245e6ee1d47737049f11e7199239434900e2f5b46a1",
+      "white_delta_percentage_points": 3.036
+    },
+    {
+      "file": "N01.png",
+      "group": "normal",
+      "before_sha256": "9733f717557347595b0b1b6d70509609e1c71413c56aed137d6eb5116720a662",
+      "after_sha256": "d37713ae6b9a497cd7eec0f2010a7dbc33189999509415c41f46e300fa0ab9e7",
+      "white_delta_percentage_points": 16.956
+    },
+    {
+      "file": "N12.png",
+      "group": "normal",
+      "before_sha256": "462413ddec417f7527aaa0304d11af1d9c77553e99eff1c3413f893caaec8b40",
+      "after_sha256": "3eff2c150a5c22608690bbbf63fafc96d0f0afcbc8dddf42566cbe8049d82c2b",
+      "white_delta_percentage_points": 23.786
+    },
+    {
+      "file": "N29.png",
+      "group": "normal",
+      "before_sha256": "0f2b5ed280aeb43f2a910819614a1dfb8a93ddb2cc372b6f398950d5193e5c39",
+      "after_sha256": "2c73edc783f54b8f546171cb50eefa0411431062cce595d5414bce09465db4e2",
+      "white_delta_percentage_points": 5.677
+    },
+    {
+      "file": "N32.png",
+      "group": "normal",
+      "before_sha256": "f9edcf6770316a8d54f658365072d1033983bed07b948adac3089f92a38da99c",
+      "after_sha256": "e204880ca8fbd507f32f416b9f23d88663b6f6fac233772933c93bd4bd70acd1",
+      "white_delta_percentage_points": 13.211
+    },
+    {
+      "file": "N39.png",
+      "group": "normal",
+      "before_sha256": "9fc27f95357266a143cd3de91793af1812ac9c8209c5d68e0a101470c1d64e47",
+      "after_sha256": "0573b59c098edb66df038272a834ea8f1c71494851aab0cf17eb169b43f7c841",
+      "white_delta_percentage_points": 20.627
+    }
+  ]
+}

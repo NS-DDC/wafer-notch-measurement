@@ -1,0 +1,26 @@
+{
+  "inner": {
+    "trace_route": "standard",
+    "polarity": -1,
+    "depth_px": 314.7077023479715,
+    "zero_width_px": 997.3288036574438,
+    "zero_crossing_level_px": 3.1470770234797154,
+    "projected_along_px": [
+      169.0686879876176,
+      1166.3974916450616
+    ]
+  },
+  "white_background": {
+    "trace_route": "white_cavity",
+    "polarity": 1,
+    "depth_px": 319.73353058611036,
+    "zero_width_px": 1074.7745058478172,
+    "zero_crossing_level_px": 4.074685865278882,
+    "projected_along_px": [
+      127.60730184733359,
+      1202.3818076951507
+    ]
+  },
+  "median_trace_x_difference_px": 48.52852929070809,
+  "p90_trace_x_difference_px": 55.038482667348255
+}
