@@ -5,11 +5,13 @@
   "extensions": [".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"],
   "depth_percentages": [0, 20, 40, 60, 80, 100],
   "roi": null,
-  "edge": "inner",
+  "edge": "exterior",
   "um_per_pixel": null,
   "preview": "widths",
   "preview_max_side": 1200,
   "search_x_fraction": [0.05, 0.95],
   "rim_fraction": 0.10,
-  "min_depth_fraction": 0.035
+  "min_depth_fraction": 0.035,
+  "background_white_min": 245,
+  "outline_dark_max": 170
 }

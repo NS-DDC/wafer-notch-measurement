@@ -17,7 +17,7 @@ import numpy as np
 Point = Tuple[float, float]
 PathInput = Union[str, os.PathLike]
 PERCENTAGES = (0, 20, 40, 60, 80, 100)
-EDGE_MODES = ("inner", "strongest", "white_background")
+EDGE_MODES = ("exterior", "inner", "strongest", "white_background")
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
 DEFAULT_EXTENSIONS = tuple(sorted(IMAGE_SUFFIXES))
 
@@ -92,6 +92,8 @@ class MeasurementOptions:
     search_x_fraction: Tuple[float, float] = (0.05, 0.95)
     rim_fraction: float = 0.10
     min_depth_fraction: float = 0.035
+    background_white_min: int = 245
+    outline_dark_max: int = 170
 
     def __post_init__(self) -> None:
         levels = self.depth_percentages
@@ -120,6 +122,9 @@ class MeasurementOptions:
             value = getattr(self, name)
             if type(value) not in (int, float) or not low <= value <= high:
                 raise ValueError("{} must be between {} and {}".format(name, low, high))
+        if (type(self.outline_dark_max) is not int or type(self.background_white_min) is not int
+                or not 0 <= self.outline_dark_max < self.background_white_min <= 255):
+            raise ValueError("Require 0 <= outline_dark_max < background_white_min <= 255")
 
 
 DEFAULT_OPTIONS = MeasurementOptions()
@@ -136,7 +141,7 @@ class _Trace:
     score: float
 
 
-def _to_gray(image: np.ndarray) -> np.ndarray:
+def _to_gray(image: np.ndarray, *, absolute_white: bool = False) -> np.ndarray:
     if not isinstance(image, np.ndarray) or image.ndim not in (2, 3) or image.size == 0:
         raise NotchMeasurementError("Expected a non-empty grayscale, BGR or BGRA image")
     if image.dtype not in (np.uint8, np.uint16):
@@ -152,6 +157,8 @@ def _to_gray(image: np.ndarray) -> np.ndarray:
     if min(image.shape) < 64:
         raise NotchMeasurementError("Image must be at least 64 x 64 pixels")
     if image.dtype == np.uint16:
+        if absolute_white:
+            return image.astype(np.float32) / 257.0
         low, high = np.percentile(image[::4, ::4], [1, 99])
         if high <= low:
             low, high = int(image.min()), int(image.max())
@@ -174,6 +181,117 @@ def _rim_line(y: np.ndarray, x: np.ndarray, rim_fraction: float) -> Tuple[float,
         deviation = np.abs(error - median)
         keep = deviation <= max(0.8, 3.5 * np.median(deviation))
     return float(slope), float(intercept), float(np.percentile(np.abs(error), 80))
+
+
+def _exterior_masks(gray: np.ndarray, options: MeasurementOptions,
+                    binary: bool = False) -> Tuple[np.ndarray, np.ndarray]:
+    if binary:
+        return gray == 255, gray == 0
+    return gray >= options.background_white_min, gray <= options.outline_dark_max
+
+
+def _side_exterior_masks(bright: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    height, width = bright.shape
+    count, labels = cv2.connectedComponents(bright.astype(np.uint8), connectivity=8)
+    # An exterior can touch the frame in several pieces. Tiny touches from glare
+    # and isolated bright pixels do not establish the outside of the wafer.
+    side = []
+    for column in (0, width - 1):
+        touches = np.bincount(labels[:, column], minlength=count)
+        keep = touches >= max(3, round(height * 0.03))
+        keep[0] = False
+        side.append(keep[labels])
+    return side[0], side[1]
+
+
+def _exterior_boundary(gray: np.ndarray, dark: np.ndarray, exterior: np.ndarray,
+                       direction: int, options: MeasurementOptions, binary: bool) -> Optional[_Trace]:
+    height, width = gray.shape
+    y = np.arange(height)
+    if direction < 0:
+        gray, dark, exterior = gray[:, ::-1], dark[:, ::-1], exterior[:, ::-1]
+    if np.mean(exterior[:, 0]) < 0.50:
+        return None
+
+    # Stay on the first stable dark rim when scanning from the open side.
+    # Internal white reflections can also be connected around the ends of the rim.
+    run = min(4, max(2, round(width * 0.0015)))
+    sustained = cv2.erode(dark.astype(np.uint8), np.ones((1, run), np.uint8), anchor=(0, 0),
+                          borderType=cv2.BORDER_CONSTANT, borderValue=0).astype(bool)
+    nearby = cv2.dilate(dark.astype(np.uint8), np.ones((1, 3), np.uint8)).astype(bool)
+    sustained[1:-1] |= dark[1:-1] & nearby[:-2] & nearby[2:]
+    first = np.argmax(sustained, axis=1)
+    valid = sustained[y, first] & (first > 0)
+    # A diffuse gray halo can separate the near-white field and black rim.
+    margin = max(3, round(width * 0.23))
+    preceding = np.arange(width)[None, :] < first[:, None]
+    last_bright = width - 1 - np.argmax((exterior & preceding)[:, ::-1], axis=1)
+    valid &= (last_bright < first) & (first - last_bright <= margin)
+
+    if binary:
+        oriented_x = first - 0.5
+    else:
+        # Locate the steepest white→dark transition just before the sustained
+        # run. The search ends at the first dark sample, before any inner stripe.
+        span = max(3, round(width * 0.009))
+        left = np.clip(first[:, None] + np.arange(-span, 0)[None, :], 0, width - 2)
+        jumps = gray[y[:, None], left] - gray[y[:, None], left + 1]
+        oriented_x = left[y, np.argmax(jumps, axis=1)] + 0.5
+    x = oriented_x if direction == 1 else width - 1 - oriented_x
+    left, right = options.search_x_fraction
+    valid &= (x >= left * width) & (x <= right * width)
+
+    # Reject short-lived excursions from dust and thin horizontal glare. Fill
+    # only short gaps so a missing wall cannot become an invented measurement.
+    good = y[valid]
+    if good.size < 0.8 * height:
+        return None
+    rough = np.interp(y, good, x[valid]).astype(np.float32)
+    delta = np.diff(rough)
+    jumps = np.flatnonzero(np.abs(delta) > max(3.5, 0.012 * width))
+    for start, end in zip(jumps[:-1], jumps[1:]):
+        if (end - start <= 0.45 * height and direction * delta[start] > 0 > direction * delta[end]
+                and min(abs(delta[start]), abs(delta[end])) >= 0.45 * max(abs(delta[start]), abs(delta[end]))):
+            valid[start + 1:end + 1] = False
+    reduced_height = min(height, 500)
+    reduced = np.interp(np.linspace(0, height - 1, reduced_height), y, rough).astype(np.float32)
+    median = cv2.medianBlur(reduced[:, None], 5)[:, 0]
+    expected = np.interp(y, np.linspace(0, height - 1, reduced_height), median)
+    valid &= np.abs(x - expected) <= max(2.5, 0.012 * width)
+    good = y[valid]
+    if good.size < 0.8 * height or np.max(np.diff(np.r_[-1, good, height])) > max(5, round(0.06 * height)):
+        return None
+    x = np.interp(y, good, x[valid])
+    if not binary:
+        x = cv2.GaussianBlur(x[:, None], (1, 0), 0, sigmaY=max(1.0, height * 0.002))[:, 0]
+
+    slope, intercept, error = _rim_line(y, x, options.rim_fraction)
+    norm = math.hypot(1, slope)
+    depth = direction * (x - intercept - slope * y) / norm
+    tip = int(np.argmax(depth))
+    inward = float(depth[tip])
+    outward = float(-np.percentile(depth, 3))
+    rim_count = max(4, round(height * options.rim_fraction))
+    if (not 0.18 * height <= tip <= 0.82 * height
+            or inward < max(width * options.min_depth_fraction, error * 12)
+            or inward < 2.5 * outward
+            or np.count_nonzero(depth > 0.35 * inward) < 0.12 * height
+            or np.median(np.abs(depth[:rim_count])) > 0.07 * inward
+            or np.median(np.abs(depth[-rim_count:])) > 0.07 * inward):
+        return None
+    score = inward / (1 + error / max(1.0, 0.04 * inward))
+    return _Trace(x, -direction, float(intercept + slope * (height - 1) / 2),
+                  direction, inward, tip, score)
+
+
+def _exterior_trace(gray: np.ndarray, dark: np.ndarray, exteriors: Tuple[np.ndarray, np.ndarray],
+                    options: MeasurementOptions, binary: bool = False) -> _Trace:
+    candidates = [_exterior_boundary(gray, dark, exterior, direction, options, binary)
+                  for direction, exterior in zip((1, -1), exteriors)]
+    valid = [candidate for candidate in candidates if candidate is not None]
+    if not valid:
+        raise NotchMeasurementError("No complete inward notch on a connected white exterior")
+    return max(valid, key=lambda candidate: candidate.score)
 
 
 def _track_to_middle(reward: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -407,7 +525,79 @@ def _crossing(depth: np.ndarray, along: np.ndarray, index: int, adjacent: int, l
     return float(along[adjacent] + fraction * (along[index] - along[adjacent]))
 
 
-def _measure_trace(x: np.ndarray, direction: int, options: MeasurementOptions) -> NotchMeasurement:
+def _estimate_arm_shoulder(along: np.ndarray, depth: np.ndarray, inside: float,
+                           near: float, tip_depth: float, fallback_level: float,
+                           side: int) -> float:
+    arm_length = side * (inside - near)
+    if arm_length < 20.0:
+        return near
+
+    position = side * (along - near) / arm_length
+    change = depth / tip_depth
+    outside = (position >= -0.42) & (position <= -0.20)
+    if np.count_nonzero(outside) < 8:
+        return near
+    baseline = float(np.median(change[outside]))
+    noise = float(1.4826 * np.median(np.abs(change[outside] - baseline)))
+    if abs(baseline) > 0.045 or noise > 0.025:
+        return near
+
+    inside_indices = np.flatnonzero((position >= 0.03) & (position <= 0.50) & (change >= 0.24))
+    if not inside_indices.size:
+        return near
+    limit = float(np.min(position[inside_indices]))
+    if limit < 0.055:
+        return near
+    fit = (position >= -0.30) & (position <= limit)
+    x, y = position[fit], change[fit] - baseline
+    if x.size < 16:
+        return near
+    # Cap the fit size for equivalent work at different sensor resolutions.
+    stride = max(1, x.size // 110)
+    x, y = x[::stride], y[::stride]
+    positions = np.linspace(-0.24, 0.035, 56)
+    powers = np.linspace(0.8, 3.0, 23)
+    shoulders = np.repeat(positions, powers.size)
+    exponents = np.tile(powers, positions.size)
+    model = np.maximum(x[None, :] - shoulders[:, None], 0.0) ** exponents[:, None]
+    weights = 1.0 / np.maximum(0.045, np.abs(y))
+    scale = np.sqrt(weights)
+    weighted_model = model * scale[None, :]
+    signal = y * scale
+    amplitude = (weighted_model @ signal) / np.maximum(np.sum(weighted_model ** 2, axis=1), 1e-12)
+    residual = model * amplitude[:, None] - y[None, :]
+    huber = max(0.007, 3.0 * noise, 0.18 * fallback_level / tip_depth)
+    loss = np.average(np.where(np.abs(residual) <= huber, residual ** 2,
+                               huber * (2.0 * np.abs(residual) - huber)), axis=1, weights=weights)
+    # In a rough trace, avoid selecting a flatter onset solely to fit noise.
+    best = int(np.argmin(loss + 0.25 * noise ** 2 * (exponents - 2.0) ** 2))
+    if shoulders[best] <= positions[0] or shoulders[best] >= positions[-1]:
+        return near
+    if np.sqrt(loss[best]) > max(0.014, 2.5 * noise, 0.35 * fallback_level / tip_depth):
+        return near
+    shoulder = float(shoulders[best])
+    # A transition requires a visible straight segment before the fitted bend.
+    before = (position < shoulder - 0.02) & (position >= shoulder - 0.12)
+    if np.count_nonzero(before) < max(8, int(0.06 * arm_length)):
+        return near
+    if np.percentile(np.abs(change[before] - baseline), 80) > max(0.014, 3.5 * noise):
+        return near
+    return near + side * arm_length * shoulder
+
+
+def _estimate_shoulder_along(along: np.ndarray, depth: np.ndarray, tip: int, near_upper: float,
+                            near_lower: float, fallback_level: float) -> Tuple[float, float]:
+    """Find the transition from the straight rim into each wall of the notch."""
+    inside, tip_depth = float(along[tip]), float(depth[tip])
+    upper = _estimate_arm_shoulder(along[:tip + 1], depth[:tip + 1], inside,
+                                   near_upper, tip_depth, fallback_level, 1)
+    lower = _estimate_arm_shoulder(along[tip:], depth[tip:], inside,
+                                   near_lower, tip_depth, fallback_level, -1)
+    return upper, lower
+
+
+def _measure_trace(x: np.ndarray, direction: int, options: MeasurementOptions, *,
+                   fit_shoulders: bool = False) -> NotchMeasurement:
     y = np.arange(x.size, dtype=np.float64)
     slope, intercept, error = _rim_line(y, x, options.rim_fraction)
     norm = math.hypot(1.0, slope)
@@ -439,6 +629,9 @@ def _measure_trace(x: np.ndarray, direction: int, options: MeasurementOptions) -
             lower = int(tip + 1 + below[0])
             upper_along = _crossing(depth, along, upper + 1, upper, cross_level)
             lower_along = _crossing(depth, along, lower - 1, lower, cross_level)
+            if percent == 0 and fit_shoulders:
+                upper_along, lower_along = _estimate_shoulder_along(
+                    along, depth, tip, upper_along, lower_along, shoulder_level)
             if lower_along < upper_along:
                 raise NotchMeasurementError("Invalid ordering of the cavity-wall intersections")
 
@@ -449,29 +642,63 @@ def _measure_trace(x: np.ndarray, direction: int, options: MeasurementOptions) -
                             point(tip_along, 0.0), point(tip_along, tip_depth), tuple(sections))
 
 
-def measure_notch(image: np.ndarray, *, edge: str = "inner",
-                  options: MeasurementOptions = DEFAULT_OPTIONS) -> NotchMeasurement:
-    """Return widths at the configured depths in source px for a near-vertical rim ROI.
+def _crop_image(image: np.ndarray, options: MeasurementOptions) -> Tuple[np.ndarray, int, int]:
+    if options.roi is None:
+        return image, 0, 0
+    x, y, width, height = options.roi
+    if not isinstance(image, np.ndarray) or image.ndim < 2:
+        raise NotchMeasurementError("Expected a valid image for the configured ROI")
+    if x + width > image.shape[1] or y + height > image.shape[0]:
+        raise NotchMeasurementError("The configured ROI extends outside the image")
+    return image[y:y + height, x:x + width], x, y
 
-    Use an ROI containing one U notch, both complete shoulders and some straight
-    rim beyond them. Input is grayscale, OpenCV BGR/BGRA, uint8 or uint16.
-    Coordinates are image (x, y), and depth is perpendicular to the fitted rim.
-    The default uses the inner contour and retries against a bright cavity next
-    to a dark outline when regular tracing fails. Set edge="white_background"
-    to require that bright-cavity evidence or edge="strongest" for raw contrast.
+
+def _restore_coordinates(result: NotchMeasurement, offset_x: int, offset_y: int) -> NotchMeasurement:
+    if offset_x == 0 and offset_y == 0:
+        return result
+
+    def source_xy(point: Point) -> Point:
+        return point[0] + offset_x, point[1] + offset_y
+
+    sections = tuple(replace(section, upper_xy=source_xy(section.upper_xy), lower_xy=source_xy(section.lower_xy))
+                     for section in result.sections)
+    return replace(result, base_at_tip_xy=source_xy(result.base_at_tip_xy), tip_xy=source_xy(result.tip_xy),
+                   sections=sections)
+
+
+def _measure_exterior(gray: np.ndarray, options: MeasurementOptions, binary: bool = False) -> NotchMeasurement:
+    bright, dark = _exterior_masks(gray, options, binary)
+    trace = _exterior_trace(gray, dark, _side_exterior_masks(bright), options, binary)
+    return _measure_trace(trace.x, trace.direction, options, fit_shoulders=True)
+
+
+def _normalize_binary(mask: np.ndarray, background: str) -> np.ndarray:
+    if background not in ("white", "black"):
+        raise ValueError("background must be white or black")
+    if (not isinstance(mask, np.ndarray) or mask.ndim != 2 or min(mask.shape) < 64
+            or mask.dtype.kind not in "bui"):
+        raise NotchMeasurementError("Expected a 2-D bool or integer binary mask at least 64 x 64 pixels")
+    high = int(mask.max())
+    if high not in (1, 255) or np.any((mask != 0) & (mask != high)) or not np.any(mask == 0):
+        raise NotchMeasurementError("Binary mask must contain both classes, coded as 0 and 1 or 0 and 255")
+    outside = mask != 0 if background == "white" else mask == 0
+    return outside.astype(np.uint8) * 255
+
+
+def measure_notch_binary(mask: np.ndarray, *, background: str = "white",
+                         options: MeasurementOptions = DEFAULT_OPTIONS) -> NotchMeasurement:
+    """Measure a user-binarized 2-D mask in source pixels, with no grayscale thresholding.
+
+    Supply bool, 0/1 or 0/255 pixels. The connected outside and cavity have the
+    high value by default. Use background="black" when they are coded as zero.
+    The left or right border of the ROI must expose the outside background.
     """
-    if edge not in EDGE_MODES:
-        raise ValueError("edge must be inner, strongest or white_background")
-    offset_x = offset_y = 0
-    if options.roi is not None:
-        offset_x, offset_y, roi_width, roi_height = options.roi
-        if not isinstance(image, np.ndarray) or image.ndim < 2:
-            raise NotchMeasurementError("Expected a valid image for the configured ROI")
-        end_x, end_y = offset_x + roi_width, offset_y + roi_height
-        if end_x > image.shape[1] or end_y > image.shape[0]:
-            raise NotchMeasurementError("The configured ROI extends outside the image")
-        image = image[offset_y:end_y, offset_x:end_x]
-    gray = _to_gray(image)
+    cropped, offset_x, offset_y = _crop_image(mask, options)
+    result = _measure_exterior(_normalize_binary(cropped, background), options, binary=True)
+    return _restore_coordinates(result, offset_x, offset_y)
+
+
+def _measure_legacy(gray: np.ndarray, edge: str, options: MeasurementOptions) -> NotchMeasurement:
     height, width = gray.shape
     scale = min(1.0, 640.0 / max(height, width))
     reduced = cv2.resize(gray, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA)
@@ -509,16 +736,25 @@ def measure_notch(image: np.ndarray, *, edge: str = "inner",
                 result = measure_white_cavity()
             except NotchMeasurementError:
                 raise regular_error from None
-    if offset_x == 0 and offset_y == 0:
-        return result
+    return result
 
-    def source_xy(point: Point) -> Point:
-        return point[0] + offset_x, point[1] + offset_y
 
-    sections = tuple(replace(section, upper_xy=source_xy(section.upper_xy), lower_xy=source_xy(section.lower_xy))
-                     for section in result.sections)
-    return replace(result, base_at_tip_xy=source_xy(result.base_at_tip_xy), tip_xy=source_xy(result.tip_xy),
-                   sections=sections)
+def measure_notch(image: np.ndarray, *, edge: str = "exterior",
+                  options: MeasurementOptions = DEFAULT_OPTIONS) -> NotchMeasurement:
+    """Return notch widths in source px at depths perpendicular to the rim.
+
+    The default requires a near-white background connected to the left or right
+    edge of the ROI and measures its first dark outline. The complete U and the
+    straight rim above and below it must fit inside the ROI. Grayscale, OpenCV
+    BGR and BGRA images may be uint8 or uint16 (full-scale white in exterior mode).
+    Use an explicit legacy mode for a scene without the near-white background.
+    """
+    if edge not in EDGE_MODES:
+        raise ValueError("edge must be one of {}".format(", ".join(EDGE_MODES)))
+    cropped, offset_x, offset_y = _crop_image(image, options)
+    gray = _to_gray(cropped, absolute_white=edge == "exterior")
+    result = _measure_exterior(gray, options) if edge == "exterior" else _measure_legacy(gray, edge, options)
+    return _restore_coordinates(result, offset_x, offset_y)
 
 
 def _validate_um_per_pixel(scale: float) -> None:
@@ -683,7 +919,7 @@ def _process_image_data(data: bytes, overlay_path: Optional[Path], edge: str, op
     return measurement
 
 
-def process_image(image_path: PathInput, *, overlay_path: Optional[PathInput] = None, edge: str = "inner",
+def process_image(image_path: PathInput, *, overlay_path: Optional[PathInput] = None, edge: str = "exterior",
                   options: MeasurementOptions = DEFAULT_OPTIONS, widths_only: bool = True,
                   preview_max_side: Optional[int] = None, um_per_pixel: Optional[float] = None) -> NotchMeasurement:
     """Read and measure one image, optionally saving a preview to overlay_path.
@@ -713,7 +949,7 @@ class _BatchConfig:
     output_dir: Optional[Path] = None
     recursive: bool = True
     extensions: Tuple[str, ...] = DEFAULT_EXTENSIONS
-    edge: str = "inner"
+    edge: str = "exterior"
     um_per_pixel: Optional[float] = None
     preview: str = "widths"
     preview_max_side: Optional[int] = None
@@ -723,7 +959,7 @@ class _BatchConfig:
         if type(self.recursive) is not bool:
             raise ValueError("recursive must be true or false")
         if self.edge not in EDGE_MODES:
-            raise ValueError("edge must be inner, strongest or white_background")
+            raise ValueError("edge must be one of {}".format(", ".join(EDGE_MODES)))
         if self.preview not in ("widths", "full", "none"):
             raise ValueError("preview must be widths, full or none")
         _validate_preview_size(self.preview_max_side)
@@ -811,7 +1047,7 @@ def _run_batch(source: Path, csv_path: Path, overlays: Optional[Path], config: _
 
 
 def process_folder(input_dir: PathInput, output_dir: PathInput, *, options: MeasurementOptions = DEFAULT_OPTIONS,
-                   edge: str = "inner", recursive: bool = True, extensions: Tuple[str, ...] = DEFAULT_EXTENSIONS,
+                   edge: str = "exterior", recursive: bool = True, extensions: Tuple[str, ...] = DEFAULT_EXTENSIONS,
                    um_per_pixel: Optional[float] = None, preview: str = "widths",
                    preview_max_side: Optional[int] = None, csv_path: Optional[PathInput] = None,
                    overlays_dir: Optional[PathInput] = None) -> BatchResult:
@@ -960,8 +1196,10 @@ if __name__ == "__main__":
             search_x_fraction=(0.05, 0.95),  # 가로 탐색 범위
             rim_fraction=0.10,  # 입구 기준선에 사용할 위아래 행 비율
             min_depth_fraction=0.035,  # 이미지 폭 대비 최소 검출 깊이
+            background_white_min=245,  # 흰 배경의 최소 밝기
+            outline_dark_max=170,  # 검은 외곽의 최대 밝기
         )
-        EDGE = "inner"  # "inner", "white_background", "strongest" 중 선택
+        EDGE = "exterior"  # "exterior", "inner", "white_background", "strongest" 중 선택
         RECURSIVE = True  # 하위 폴더 포함
         EXTENSIONS = DEFAULT_EXTENSIONS  # 예: (".png", ".jpg")
         UM_PER_PIXEL = None  # 예: 0.5. None이면 터미널에서 직접 입력
